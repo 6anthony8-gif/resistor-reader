@@ -3,22 +3,26 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Resistor Reader v0.1</title>
+<title>Resistor Reader v0.2</title>
 <style>
-  :root { --bg:#14161a; --panel:#1f2329; --text:#e9ecef; --muted:#9aa3ad; --accent:#f2b84b; }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:var(--text); }
-  #wrap { position:relative; width:100%; max-width:640px; margin:0 auto; background:#000; }
-  video, #frame { width:100%; display:block; }
-  #frame { display:none; }
-  #guide { position:absolute; left:5%; right:5%; top:50%; border-top:2px dashed var(--accent); pointer-events:none; }
-  #controls { max-width:640px; margin:0 auto; padding:10px; display:flex; gap:8px; flex-wrap:wrap; }
-  button, label.btn { font-size:16px; padding:12px 16px; border:0; border-radius:8px; background:var(--panel); color:var(--text); cursor:pointer; }
-  button:focus-visible, label.btn:focus-within { outline:2px solid var(--accent); }
-  #status { max-width:640px; margin:0 auto; padding:0 12px 8px; color:var(--muted); font-size:14px; }
-  #strip { display:block; width:calc(100% - 20px); max-width:620px; height:48px; margin:0 auto; border-radius:6px; image-rendering:pixelated; }
-  #info { max-width:640px; margin:0 auto; padding:12px; font:12px/1.5 ui-monospace,monospace; white-space:pre; overflow-x:auto; }
-  input[type=file] { position:absolute; opacity:0; width:0; height:0; }
+:root{--bg:#14161a;--panel:#1f2329;--text:#e9ecef;--muted:#9aa3ad;--accent:#f2b84b}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--text)}
+#wrap{position:relative;max-width:640px;margin:0 auto;background:#000}
+video,#frame{width:100%;display:block}
+#frame{display:none}
+#guide{position:absolute;left:5%;right:5%;top:50%;border-top:2px dashed var(--accent);pointer-events:none}
+main{max-width:640px;margin:0 auto;padding:10px 12px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+button,label.btn{font-size:16px;padding:12px 16px;border:0;border-radius:8px;background:var(--panel);color:var(--text)}
+button:focus-visible,select:focus-visible{outline:2px solid var(--accent)}
+input[type=file]{display:none}
+#result{font-size:42px;font-weight:700;margin:14px 0 2px}
+#sub{color:var(--muted);font-size:15px;min-height:22px}
+#bands{display:flex;gap:6px;margin:14px 0 8px}
+select{flex:1;min-width:0;font-size:15px;padding:16px 2px;border:2px solid #0008;border-radius:8px;text-align:center;text-align-last:center}
+#note{color:var(--accent);font-size:14px;min-height:20px}
+.tip{color:var(--muted);font-size:14px}
 </style>
 </head>
 <body>
@@ -27,140 +31,179 @@
   <canvas id="frame"></canvas>
   <div id="guide"></div>
 </div>
-<div id="controls">
-  <button id="freeze">Freeze</button>
-  <button id="torch">Torch</button>
-  <label class="btn">Take photo<input id="photo" type="file" accept="image/*" capture="environment"></label>
-</div>
-<div id="status">Starting camera...</div>
-<canvas id="strip" width="60" height="1"></canvas>
-<div id="info"></div>
+<main>
+  <div class="row">
+    <button id="hold">Hold</button>
+    <button id="light">Light</button>
+    <label class="btn">Photo<input id="photo" type="file" accept="image/*" capture="environment"></label>
+  </div>
+  <div id="result">—</div>
+  <div id="sub">Lay the resistor on white paper along the dashed line.</div>
+  <div id="bands"></div>
+  <div id="note">Starting camera…</div>
+  <p class="tip">If a band’s colour looks wrong, tap it and pick the right one. The app remembers your corrections on this phone.</p>
+</main>
 
 <script>
-const video = document.getElementById('video');
-const frame = document.getElementById('frame');
-const strip = document.getElementById('strip');
-const info = document.getElementById('info');
-const statusEl = document.getElementById('status');
-const fctx = frame.getContext('2d', { willReadFrequently: true });
-const sctx = strip.getContext('2d');
-let track = null, frozen = false, torchOn = false, live = false, photoMode = false;
+const $=id=>document.getElementById(id);
+const video=$('video'),frame=$('frame'),fctx=frame.getContext('2d',{willReadFrequently:true});
+let track=null,live=false,photoMode=false,hold=false,lightOn=false,last=0,sig='';
+let learned=[];try{learned=JSON.parse(localStorage.getItem('rr_learned')||'[]')}catch(e){}
+const save=()=>{try{localStorage.setItem('rr_learned',JSON.stringify(learned.slice(-200)))}catch(e){}};
 
-async function start() {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    statusEl.textContent = 'Live camera is not available here. Use Take photo instead.';
-    return;
-  }
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
-      audio: false
-    });
-    video.srcObject = stream;
-    track = stream.getVideoTracks()[0];
-    live = true;
-    statusEl.textContent = 'Line the resistor up along the dashed line.';
-    requestAnimationFrame(loop);
-  } catch (e) {
-    statusEl.textContent = 'Live camera blocked (' + e.name + '). Use Take photo instead.';
-  }
-}
+const COLORS=['black','brown','red','orange','yellow','green','blue','violet','grey','white','gold','silver'];
+// typical colour as a fraction of the white paper (R,G,B); corrections you make outweigh these
+const DEF={black:[.05,.05,.06],brown:[.3,.15,.1],red:[.6,.12,.12],orange:[.85,.4,.1],yellow:[.9,.8,.15],green:[.15,.5,.25],blue:[.12,.3,.6],violet:[.4,.25,.55],grey:[.5,.5,.5],white:[.95,.95,.95],gold:[.65,.55,.25],silver:[.7,.7,.72]};
+const MULT={black:1,brown:10,red:100,orange:1e3,yellow:1e4,green:1e5,blue:1e6,violet:1e7,grey:1e8,white:1e9,gold:.1,silver:.01};
+const TOL={brown:1,red:2,green:.5,blue:.25,violet:.1,grey:.05,gold:5,silver:10};
+const PRI={gold:2.5,silver:1.5,brown:1.5,red:.5,green:.5,blue:.3,violet:.3,grey:.3};
+const STD=new Set([100,110,120,130,150,160,180,200,220,240,270,300,330,360,390,430,470,510,560,620,680,750,820,910,
+102,105,107,113,115,118,121,124,127,133,137,140,143,147,154,158,162,165,169,174,178,182,187,191,196,205,210,215,221,226,232,237,243,249,255,261,267,274,280,287,294,301,309,316,324,332,340,348,357,365,374,383,392,402,412,422,432,442,453,464,475,487,499,511,523,536,549,562,576,590,604,619,634,649,665,681,698,715,732,750,768,787,806,825,845,866,887,909,931,953,976]);
 
-function rgbToHsv(r, g, b) {
-  r /= 255; g /= 255; b /= 255;
-  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
-  let h = 0;
-  if (d !== 0) {
-    if (max === r) h = ((g - b) / d) % 6;
-    else if (max === g) h = (b - r) / d + 2;
-    else h = (r - g) / d + 4;
-    h *= 60; if (h < 0) h += 360;
-  }
-  return { h: Math.round(h), s: Math.round((max === 0 ? 0 : d / max) * 100), v: Math.round(max * 100) };
-}
+const med=a=>{a=a.slice().sort((p,q)=>p-q);return a[a.length>>1]};
+const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+function hsv(r,g,b){r/=255;g/=255;b/=255;const mx=Math.max(r,g,b),mn=Math.min(r,g,b),d=mx-mn;let h=0;
+  if(d){h=mx===r?((g-b)/d)%6:mx===g?(b-r)/d+2:(r-g)/d+4;h*=60;if(h<0)h+=360}
+  return{h,s:mx?d/mx:0,v:mx}}
+const hd=(a,b)=>{const x=Math.abs(a-b)%360;return Math.min(x,360-x)};
 
-function sample() {
-  const w = frame.width, h = frame.height;
-  const y = Math.floor(h / 2), rows = 5;
-  const x0 = Math.floor(w * 0.05), x1 = Math.floor(w * 0.95), n = 60;
-  const img = fctx.getImageData(x0, y - rows, x1 - x0, rows * 2 + 1);
-  const iw = img.width, out = [];
-  for (let i = 0; i < n; i++) {
-    const x = Math.floor((i + 0.5) * iw / n);
-    let r = 0, g = 0, b = 0, c = 0;
-    for (let ry = 0; ry < rows * 2 + 1; ry++) {
-      for (let dx = -2; dx <= 2; dx++) {
-        const xx = Math.min(iw - 1, Math.max(0, x + dx));
-        const p = (ry * iw + xx) * 4;
-        r += img.data[p]; g += img.data[p + 1]; b += img.data[p + 2]; c++;
-      }
-    }
-    r = Math.round(r / c); g = Math.round(g / c); b = Math.round(b / c);
-    out.push({ r, g, b, ...rgbToHsv(r, g, b) });
-  }
-  return out;
-}
+function classify(f){
+  let best='black',bd=1e9;
+  const t=(c,g,w)=>{const d=dist(f,g)*w;if(d<bd){bd=d;best=c}};
+  for(const c in DEF)t(c,DEF[c],1);
+  learned.forEach(l=>t(l.c,l.f,.5));
+  return best}
 
-function showStrip(samples) {
-  strip.width = samples.length;
-  samples.forEach((s, i) => {
-    sctx.fillStyle = 'rgb(' + s.r + ',' + s.g + ',' + s.b + ')';
-    sctx.fillRect(i, 0, 1, 1);
-  });
-  let text = 'idx  R   G   B    H   S   V\n';
-  samples.forEach((s, i) => {
-    text += String(i).padEnd(4) + String(s.r).padEnd(4) + String(s.g).padEnd(4) +
-            String(s.b).padEnd(5) + String(s.h).padEnd(4) + String(s.s).padEnd(4) + s.v + '\n';
-  });
-  info.textContent = text;
-}
+// Find the resistor body and its bands along the middle line
+function analyse(){
+  const w=frame.width,h=frame.height,R=5,x0=Math.round(w*.05),n=Math.round(w*.9),y=h>>1;
+  const d=fctx.getImageData(x0,y-R,n,2*R+1).data,col=[];
+  for(let i=0;i<n;i++){
+    const c=[[],[],[]];
+    for(let k=0;k<=2*R;k++){const p=(k*n+i)*4;c[0].push(d[p]);c[1].push(d[p+1]);c[2].push(d[p+2])}
+    col.push(c.map(med))}
+  // white paper reference, taken from a strip above the line
+  const py=Math.max(3,y-Math.round(h*.15)),pd=fctx.getImageData(x0,py-3,n,7).data,pc=[[],[],[]];
+  for(let p=0;p<pd.length;p+=16){pc[0].push(pd[p]);pc[1].push(pd[p+1]);pc[2].push(pd[p+2])}
+  const paper=pc.map(med).map(v=>Math.max(v,30));
+  // body colour = most common vivid hue
+  const hv=col.map(c=>hsv(c[0],c[1],c[2])),vivid=hv.map(q=>q.s>=.3&&q.v>=.25),bins=new Array(36).fill(0);
+  hv.forEach((q,i)=>{if(vivid[i])bins[Math.floor(q.h/10)%36]++});
+  let pk=0,best=-1;
+  for(let b=0;b<36;b++){const s=bins[b]+bins[(b+1)%36]+bins[(b+35)%36];if(s>best){best=s;pk=b}}
+  if(best<n*.03)return null;
+  const ph=pk*10+5,like=hv.map((q,i)=>vivid[i]&&hd(q.h,ph)<=25);
+  // longest run of body-coloured columns (gaps allowed for bands)
+  const gm=Math.round(n*.06);let bs=-1,be=-1,sc=-1,ec=-1,cn=0,bc=0;
+  for(let i=0;i<n;i++)if(like[i]){
+    if(sc<0||i-ec>gm){sc=i;cn=0}
+    ec=i;cn++;if(cn>bc){bc=cn;bs=sc;be=ec}}
+  if(bc<n*.04)return null;
+  const bodyCols=[];for(let i=bs;i<=be;i++)if(like[i])bodyCols.push(col[i]);
+  const body=[0,1,2].map(k=>med(bodyCols.map(v=>v[k])));
+  // bands = stretches inside the body that differ from the body colour
+  const runs=[];let r=null;
+  for(let i=bs;i<=be;i++)if(dist(col[i],body)>60){
+    if(r&&i-r.b<=3)r.b=i;else{r={a:i,b:i};runs.push(r)}}
+  const minW=Math.max(3,Math.round((be-bs)*.012));
+  const bands=runs.filter(q=>q.b-q.a+1>=minW).map(q=>{
+    const wd=q.b-q.a+1,a=q.a+Math.floor(wd*.2),b=q.b-Math.floor(wd*.2),cs=col.slice(a,b+1);
+    const rgb=[0,1,2].map(k=>med(cs.map(v=>v[k]))),f=rgb.map((v,k)=>v/paper[k]);
+    return{x:(q.a+q.b)/2,rgb,f,name:classify(f)}});
+  return{bands}}
 
-function loop() {
-  if (live && !photoMode && !frozen && video.videoWidth) {
-    frame.width = video.videoWidth;
-    frame.height = video.videoHeight;
-    fctx.drawImage(video, 0, 0);
-    showStrip(sample());
-  }
-  requestAnimationFrame(loop);
-}
+// Turn colour names (in reading order) into a value
+function reading(b){
+  const dn=b.length-2,dig=b.slice(0,dn).map(c=>COLORS.indexOf(c));
+  if(dig.some(v=>v<0||v>9))return null;
+  const mult=MULT[b[dn]],tol=TOL[b[dn+1]];
+  if(mult===undefined||tol===undefined)return null;
+  let man=0;dig.forEach(v=>man=man*10+v);
+  const m3=dn===2?man*10:man;
+  let score=(STD.has(m3)?3:0)+(PRI[b[dn+1]]||0);
+  if(dig[0]===0)score-=3;
+  return{ohms:man*mult,tol,score}}
 
-document.getElementById('freeze').onclick = (e) => {
-  if (photoMode) { photoMode = false; frame.style.display = 'none'; video.style.display = 'block'; e.target.textContent = 'Freeze'; return; }
-  frozen = !frozen;
-  e.target.textContent = frozen ? 'Resume' : 'Freeze';
-};
+function decode(bands){
+  const names=bands.map(b=>b.name),n=names.length;
+  if(n<4||n>5)return null;
+  const xs=bands.map(b=>b.x),gl=xs[1]-xs[0],gr=xs[n-1]-xs[n-2];
+  const f=reading(names),rv=reading(names.slice().reverse());
+  if(f)f.score+=gr>gl*1.25?1.5:gl>gr*1.25?-1.5:0;
+  if(rv){rv.rev=true;rv.score+=gl>gr*1.25?1.5:gr>gl*1.25?-1.5:0}
+  const ok=[f,rv].filter(Boolean).sort((a,b)=>b.score-a.score);
+  if(!ok.length)return{err:'Those colours don’t make a valid resistor code. Tap a band to correct it.'};
+  const top=ok[0];
+  if(ok[1]&&top.score-ok[1].score<1.5&&ok[1].ohms!==top.ohms)top.alt=ok[1];
+  return top}
 
-document.getElementById('torch').onclick = async () => {
-  if (!track) { statusEl.textContent = 'Torch needs the live camera.'; return; }
-  try {
-    torchOn = !torchOn;
-    await track.applyConstraints({ advanced: [{ torch: torchOn }] });
-  } catch (e) {
-    statusEl.textContent = 'Torch is not supported on this phone or browser.';
-  }
-};
+const fmt=o=>{const u=o>=1e6?[1e6,' MΩ']:o>=1e3?[1e3,' kΩ']:[1,' Ω'];return +(o/u[0]).toPrecision(3)+u[1]};
+const lum=c=>.3*c[0]+.6*c[1]+.1*c[2];
 
-document.getElementById('photo').onchange = (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const img = new Image();
-  img.onload = () => {
-    const scale = Math.min(1, 1280 / img.width);
-    frame.width = Math.round(img.width * scale);
-    frame.height = Math.round(img.height * scale);
-    fctx.drawImage(img, 0, 0, frame.width, frame.height);
-    photoMode = true;
-    video.style.display = 'none';
-    frame.style.display = 'block';
-    document.getElementById('freeze').textContent = 'Back to live';
-    statusEl.textContent = 'Reading the middle line of your photo. Keep the resistor level across the middle.';
-    showStrip(sample());
-    URL.revokeObjectURL(img.src);
-  };
-  img.src = URL.createObjectURL(file);
-};
+function render(bands){
+  const res=decode(bands),box=$('bands');
+  box.innerHTML='';
+  bands.forEach(b=>{
+    const s=document.createElement('select');
+    s.style.background='rgb('+b.rgb.join(',')+')';
+    s.style.color=lum(b.rgb)>110?'#000':'#fff';
+    COLORS.forEach(c=>{const o=new Option(c,c);if(c===b.name)o.selected=true;s.add(o)});
+    s.onfocus=()=>setHold(true);
+    s.onchange=()=>{b.name=s.value;learned.push({c:s.value,f:b.f});save();render(bands)};
+    box.appendChild(s)});
+  if(res&&res.ohms!==undefined){
+    $('result').textContent=fmt(res.ohms)+' ±'+res.tol+'%';
+    $('sub').textContent=(res.rev?'Read from the right end. ':'Read from the left end. ')+
+      (res.alt?'Could also be '+fmt(res.alt.ohms)+' ±'+res.alt.tol+'% if read from the other end.':'')
+  }else{
+    $('result').textContent='?';
+    $('sub').textContent=res?res.err:'Found '+bands.length+' bands, but a resistor has 4 or 5. Adjust the light or position.'}}
 
+function run(){
+  const a=analyse();
+  if(!a){sig='';$('bands').innerHTML='';$('result').textContent='—';
+    $('sub').textContent='No resistor found. Lay it on white paper along the dashed line.';return}
+  const s=a.bands.map(b=>b.name).join();
+  if(s!==sig||photoMode){sig=s;render(a.bands)}}
+
+function loop(t){
+  if(live&&!photoMode&&!hold&&video.videoWidth&&t-last>200){
+    last=t;
+    if(frame.width!==video.videoWidth){frame.width=video.videoWidth;frame.height=video.videoHeight}
+    fctx.drawImage(video,0,0);run()}
+  requestAnimationFrame(loop)}
+
+function setHold(v){hold=v;$('hold').textContent=v?'Resume':'Hold'}
+$('hold').onclick=()=>{
+  if(photoMode){photoMode=false;frame.style.display='none';video.style.display='block'}
+  setHold(!hold)};
+
+$('light').onclick=async()=>{
+  const caps=track&&track.getCapabilities?track.getCapabilities():{};
+  if(!caps.torch){$('note').textContent='This browser can’t switch the phone’s light on from a web page. Use a desk lamp instead.';return}
+  try{
+    await track.applyConstraints({advanced:[{torch:!lightOn}]});
+    lightOn=!lightOn;$('light').textContent=lightOn?'Light off':'Light';$('note').textContent=''
+  }catch(e){$('note').textContent='The light would not turn on.'}};
+
+$('photo').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  const im=new Image();
+  im.onload=()=>{
+    const k=Math.min(1,1280/im.width);
+    frame.width=Math.round(im.width*k);frame.height=Math.round(im.height*k);
+    fctx.drawImage(im,0,0,frame.width,frame.height);
+    photoMode=true;video.style.display='none';frame.style.display='block';
+    setHold(true);sig='';run();URL.revokeObjectURL(im.src)};
+  im.src=URL.createObjectURL(f)};
+
+async function start(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('note').textContent='Live camera isn’t available here. Use Photo instead.';return}
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}},audio:false});
+    video.srcObject=stream;track=stream.getVideoTracks()[0];live=true;$('note').textContent='';
+    requestAnimationFrame(loop)
+  }catch(e){$('note').textContent='Camera blocked ('+e.name+'). Allow camera access, or use Photo.'}}
 start();
 </script>
 </body>

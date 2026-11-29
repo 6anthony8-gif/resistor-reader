@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Resistor Reader v0.3</title>
+<title>Resistor Reader v0.4</title>
 <style>
 :root{--bg:#14161a;--panel:#1f2329;--text:#e9ecef;--muted:#9aa3ad;--accent:#f2b84b}
 *{box-sizing:border-box}
@@ -47,7 +47,7 @@ select{flex:1;min-width:0;font-size:15px;padding:16px 2px;border:2px solid #0008
   <div id="sub">Lay the resistor on white paper along the dashed line.</div>
   <div id="bands"></div>
   <div id="note">Starting camera…</div>
-  <p class="tip">If a band’s colour looks wrong, tap it and pick the right one. The app remembers your corrections on this phone. On the image, the green line is the resistor body, orange boxes are the bands it used, and red dashed boxes are stripes it ignored.</p>
+  <p class="tip">If a band’s colour looks wrong, tap it and pick the right one. The app remembers your corrections on this phone. On the image, the green line is the resistor body, orange boxes are the bands it used, and red dashed boxes are stripes it ignored. When held, tap a box to switch it on or off, or tap empty space to add a band.</p>
 </main>
 
 <script>
@@ -55,6 +55,7 @@ const $=id=>document.getElementById(id);
 const video=$('video'),frame=$('frame'),fctx=frame.getContext('2d',{willReadFrequently:true});
 let track=null,live=false,photoMode=false,hold=false,lightOn=false,last=0,sig='';
 let want=0;try{want=+localStorage.getItem('rr_want')||0}catch(e){}
+let cur=null;
 let learned=[];try{learned=JSON.parse(localStorage.getItem('rr_learned')||'[]')}catch(e){}
 const save=()=>{try{localStorage.setItem('rr_learned',JSON.stringify(learned.slice(-200)))}catch(e){}};
 
@@ -98,14 +99,14 @@ function analyse(){
   hv.forEach((q,i)=>{if(vivid[i])bins[Math.floor(q.h/10)%36]++});
   let pk=0,best=-1;
   for(let b=0;b<36;b++){const s=bins[b]+bins[(b+1)%36]+bins[(b+35)%36];if(s>best){best=s;pk=b}}
-  if(best<n*.03)return null;
+  if(best<n*.03)return mk({runs:[],bs:0,be:0,x0,col,paper,none:true});
   const ph=pk*10+5,like=hv.map((q,i)=>vivid[i]&&hd(q.h,ph)<=25);
   // longest run of body-coloured columns (gaps allowed for bands)
   const gm=Math.round(n*.06);let bs=-1,be=-1,sc=-1,ec=-1,cn=0,bc=0;
   for(let i=0;i<n;i++)if(like[i]){
     if(sc<0||i-ec>gm){sc=i;cn=0}
     ec=i;cn++;if(cn>bc){bc=cn;bs=sc;be=ec}}
-  if(bc<n*.04)return null;
+  if(bc<n*.04)return mk({runs:[],bs:0,be:0,x0,col,paper,none:true});
   const bodyCols=[];for(let i=bs;i<=be;i++)if(like[i])bodyCols.push(col[i]);
   const body=[0,1,2].map(k=>med(bodyCols.map(v=>v[k])));
   // bands = stretches inside the body that are not body-coloured, or much darker
@@ -117,11 +118,15 @@ function analyse(){
   runs=runs.filter(q=>q.b-q.a+1>=minW);
   runs.forEach(q=>{q.str=0;for(let i=q.a;i<=q.b;i++)q.str+=dist(col[i],body)});
   runs.slice().sort((p,q)=>q.str-p.str).forEach((q,i)=>q.keep=i<(want||5));
-  const bands=runs.filter(q=>q.keep).map(q=>{
-    const wd=q.b-q.a+1,a=q.a+Math.floor(wd*.2),b=q.b-Math.floor(wd*.2),cs=col.slice(a,b+1);
-    const rgb=[0,1,2].map(k=>med(cs.map(v=>v[k]))),f=rgb.map((v,k)=>v/paper[k]);
+  return mk({runs,bs,be,x0,col,paper})}
+
+// build the band list from whichever stripes are switched on
+function mk(a){
+  a.bands=a.runs.filter(q=>q.keep).sort((p,q)=>p.a-q.a).map(q=>{
+    const wd=q.b-q.a+1,s=q.a+Math.floor(wd*.2),e=q.b-Math.floor(wd*.2),cs=a.col.slice(s,e+1);
+    const rgb=[0,1,2].map(k=>med(cs.map(v=>v[k]))),f=rgb.map((v,k)=>v/a.paper[k]);
     return{x:(q.a+q.b)/2,rgb,f,name:classify(f)}});
-  return{bands,runs,bs,be,x0}}
+  return a}
 
 // Turn colour names (in reading order) into a value
 function reading(b){
@@ -187,9 +192,9 @@ function draw(a){
   c.setLineDash([])}
 
 function run(){
-  const a=analyse();draw(a);
-  if(!a){sig='';$('bands').innerHTML='';$('result').textContent='—';
-    $('sub').textContent='No resistor found. Lay it on white paper along the dashed line.';return}
+  const a=cur=analyse();draw(a);
+  if(a.none){sig='';$('bands').innerHTML='';$('result').textContent='—';
+    $('sub').textContent='No resistor found. Lay it on white paper along the dashed line, or tap Hold and then tap each band.';return}
   const s=a.bands.map(b=>b.name).join();
   if(s!==sig||photoMode){sig=s;render(a.bands)}}
 
@@ -200,8 +205,9 @@ function loop(t){
     fctx.drawImage(video,0,0);run()}
   requestAnimationFrame(loop)}
 
-function showFrame(b){frame.style.display=b?'block':'none';video.style.display=b?'none':'block'}
-function setHold(v){hold=v;$('hold').textContent=v?'Resume':'Hold';showFrame(v||photoMode)}
+function showFrame(b){frame.style.display=b?'block':'none';video.style.display=b?'none':'block';$('ov').style.pointerEvents=b?'auto':'none'}
+function setHold(v){hold=v;$('hold').textContent=v?'Resume':'Hold';showFrame(v||photoMode);
+  $('note').textContent=v?'Tap a box to switch it off or on. Tap empty space to add a band.':''}
 $('hold').onclick=()=>{photoMode=false;setHold(!hold)};
 
 $('light').onclick=async()=>{
@@ -230,6 +236,20 @@ async function start(){
     video.srcObject=stream;track=stream.getVideoTracks()[0];live=true;$('note').textContent='';
     requestAnimationFrame(loop)
   }catch(e){$('note').textContent='Camera blocked ('+e.name+'). Allow camera access, or use Photo.'}}
+// on a held image: tap a box to toggle it, or tap empty space to add a band there
+$('ov').onclick=e=>{
+  if(!cur||!(hold||photoMode))return;
+  const r=$('ov').getBoundingClientRect(),fx=(e.clientX-r.left)/r.width*frame.width-cur.x0,n=cur.col.length;
+  if(fx<0||fx>=n)return;
+  const tol=Math.round(frame.width/100),hit=cur.runs.find(q=>fx>=q.a-tol&&fx<=q.b+tol);
+  if(hit)hit.keep=!hit.keep;
+  else{
+    const ws=cur.runs.filter(q=>q.keep).map(q=>q.b-q.a+1);
+    const w=ws.length?med(ws):Math.max(4,Math.round((cur.be-cur.bs)*.03));
+    cur.runs.push({a:Math.max(0,Math.round(fx-w/2)),b:Math.min(n-1,Math.round(fx+w/2)),keep:true});
+    cur.runs.sort((p,q)=>p.a-q.a)}
+  cur.none=false;mk(cur);draw(cur);sig='';render(cur.bands)};
+
 function setWant(n){
   want=n;try{localStorage.setItem('rr_want',n)}catch(e){}
   document.querySelectorAll('#cnt button').forEach(b=>b.classList.toggle('on',+b.dataset.n===n));

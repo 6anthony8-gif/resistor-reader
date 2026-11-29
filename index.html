@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Resistor Reader v0.2</title>
+<title>Resistor Reader v0.3</title>
 <style>
 :root{--bg:#14161a;--panel:#1f2329;--text:#e9ecef;--muted:#9aa3ad;--accent:#f2b84b}
 *{box-sizing:border-box}
@@ -17,6 +17,10 @@ main{max-width:640px;margin:0 auto;padding:10px 12px}
 button,label.btn{font-size:16px;padding:12px 16px;border:0;border-radius:8px;background:var(--panel);color:var(--text)}
 button:focus-visible,select:focus-visible{outline:2px solid var(--accent)}
 input[type=file]{display:none}
+#ov{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}
+#cnt{margin-top:10px;align-items:center;color:var(--muted);font-size:14px}
+#cnt button{padding:8px 14px;font-size:14px}
+#cnt button.on{outline:2px solid var(--accent);color:var(--accent)}
 #result{font-size:42px;font-weight:700;margin:14px 0 2px}
 #sub{color:var(--muted);font-size:15px;min-height:22px}
 #bands{display:flex;gap:6px;margin:14px 0 8px}
@@ -29,6 +33,7 @@ select{flex:1;min-width:0;font-size:15px;padding:16px 2px;border:2px solid #0008
 <div id="wrap">
   <video id="video" autoplay playsinline muted></video>
   <canvas id="frame"></canvas>
+  <canvas id="ov"></canvas>
   <div id="guide"></div>
 </div>
 <main>
@@ -37,17 +42,19 @@ select{flex:1;min-width:0;font-size:15px;padding:16px 2px;border:2px solid #0008
     <button id="light">Light</button>
     <label class="btn">Photo<input id="photo" type="file" accept="image/*" capture="environment"></label>
   </div>
+  <div class="row" id="cnt"><span>Bands:</span><button data-n="0">Auto</button><button data-n="4">4</button><button data-n="5">5</button></div>
   <div id="result">—</div>
   <div id="sub">Lay the resistor on white paper along the dashed line.</div>
   <div id="bands"></div>
   <div id="note">Starting camera…</div>
-  <p class="tip">If a band’s colour looks wrong, tap it and pick the right one. The app remembers your corrections on this phone.</p>
+  <p class="tip">If a band’s colour looks wrong, tap it and pick the right one. The app remembers your corrections on this phone. On the image, the green line is the resistor body, orange boxes are the bands it used, and red dashed boxes are stripes it ignored.</p>
 </main>
 
 <script>
 const $=id=>document.getElementById(id);
 const video=$('video'),frame=$('frame'),fctx=frame.getContext('2d',{willReadFrequently:true});
 let track=null,live=false,photoMode=false,hold=false,lightOn=false,last=0,sig='';
+let want=0;try{want=+localStorage.getItem('rr_want')||0}catch(e){}
 let learned=[];try{learned=JSON.parse(localStorage.getItem('rr_learned')||'[]')}catch(e){}
 const save=()=>{try{localStorage.setItem('rr_learned',JSON.stringify(learned.slice(-200)))}catch(e){}};
 
@@ -101,16 +108,20 @@ function analyse(){
   if(bc<n*.04)return null;
   const bodyCols=[];for(let i=bs;i<=be;i++)if(like[i])bodyCols.push(col[i]);
   const body=[0,1,2].map(k=>med(bodyCols.map(v=>v[k])));
-  // bands = stretches inside the body that differ from the body colour
-  const runs=[];let r=null;
-  for(let i=bs;i<=be;i++)if(dist(col[i],body)>60){
-    if(r&&i-r.b<=3)r.b=i;else{r={a:i,b:i};runs.push(r)}}
-  const minW=Math.max(3,Math.round((be-bs)*.012));
-  const bands=runs.filter(q=>q.b-q.a+1>=minW).map(q=>{
+  // bands = stretches inside the body that are not body-coloured, or much darker
+  const bodyV=hsv(body[0],body[1],body[2]).v,len=be-bs,gap=Math.max(3,Math.round(len*.015));
+  let runs=[],r=null;
+  for(let i=bs;i<=be;i++)if(!like[i]||hv[i].v<bodyV*.55){
+    if(r&&i-r.b<=gap)r.b=i;else{r={a:i,b:i};runs.push(r)}}
+  const minW=Math.max(3,Math.round(len*.018));
+  runs=runs.filter(q=>q.b-q.a+1>=minW);
+  runs.forEach(q=>{q.str=0;for(let i=q.a;i<=q.b;i++)q.str+=dist(col[i],body)});
+  runs.slice().sort((p,q)=>q.str-p.str).forEach((q,i)=>q.keep=i<(want||5));
+  const bands=runs.filter(q=>q.keep).map(q=>{
     const wd=q.b-q.a+1,a=q.a+Math.floor(wd*.2),b=q.b-Math.floor(wd*.2),cs=col.slice(a,b+1);
     const rgb=[0,1,2].map(k=>med(cs.map(v=>v[k]))),f=rgb.map((v,k)=>v/paper[k]);
     return{x:(q.a+q.b)/2,rgb,f,name:classify(f)}});
-  return{bands}}
+  return{bands,runs,bs,be,x0}}
 
 // Turn colour names (in reading order) into a value
 function reading(b){
@@ -126,7 +137,7 @@ function reading(b){
 
 function decode(bands){
   const names=bands.map(b=>b.name),n=names.length;
-  if(n<4||n>5)return null;
+  if(n<4||n>5||(want&&n!==want))return null;
   const xs=bands.map(b=>b.x),gl=xs[1]-xs[0],gr=xs[n-1]-xs[n-2];
   const f=reading(names),rv=reading(names.slice().reverse());
   if(f)f.score+=gr>gl*1.25?1.5:gl>gr*1.25?-1.5:0;
@@ -157,10 +168,26 @@ function render(bands){
       (res.alt?'Could also be '+fmt(res.alt.ohms)+' ±'+res.alt.tol+'% if read from the other end.':'')
   }else{
     $('result').textContent='?';
-    $('sub').textContent=res?res.err:'Found '+bands.length+' bands, but a resistor has 4 or 5. Adjust the light or position.'}}
+    $('sub').textContent=res?res.err:'Found '+bands.length+' bands, expected '+(want||'4 or 5')+'. Check the outlines on the image.'}}
+
+// outline what was found: green = body, orange = bands used (numbered), red dashed = ignored
+function draw(a){
+  const o=$('ov'),c=o.getContext('2d');
+  o.width=frame.width;o.height=frame.height;
+  if(!a)return;
+  const y=frame.height>>1,s=Math.max(1,frame.width/640),X=a.x0;
+  c.lineWidth=2*s;c.font='bold '+16*s+'px sans-serif';
+  c.strokeStyle='#4cd964';c.beginPath();c.moveTo(X+a.bs,y-34*s);c.lineTo(X+a.be,y-34*s);c.stroke();
+  let k=0;
+  a.runs.forEach(r=>{
+    c.strokeStyle=c.fillStyle=r.keep?'#f2b84b':'#ff453a';
+    c.setLineDash(r.keep?[]:[4*s,4*s]);
+    c.strokeRect(X+r.a,y-26*s,r.b-r.a+1,52*s);
+    if(r.keep)c.fillText(String(++k),X+r.a,y+46*s)});
+  c.setLineDash([])}
 
 function run(){
-  const a=analyse();
+  const a=analyse();draw(a);
   if(!a){sig='';$('bands').innerHTML='';$('result').textContent='—';
     $('sub').textContent='No resistor found. Lay it on white paper along the dashed line.';return}
   const s=a.bands.map(b=>b.name).join();
@@ -173,10 +200,9 @@ function loop(t){
     fctx.drawImage(video,0,0);run()}
   requestAnimationFrame(loop)}
 
-function setHold(v){hold=v;$('hold').textContent=v?'Resume':'Hold'}
-$('hold').onclick=()=>{
-  if(photoMode){photoMode=false;frame.style.display='none';video.style.display='block'}
-  setHold(!hold)};
+function showFrame(b){frame.style.display=b?'block':'none';video.style.display=b?'none':'block'}
+function setHold(v){hold=v;$('hold').textContent=v?'Resume':'Hold';showFrame(v||photoMode)}
+$('hold').onclick=()=>{photoMode=false;setHold(!hold)};
 
 $('light').onclick=async()=>{
   const caps=track&&track.getCapabilities?track.getCapabilities():{};
@@ -204,6 +230,12 @@ async function start(){
     video.srcObject=stream;track=stream.getVideoTracks()[0];live=true;$('note').textContent='';
     requestAnimationFrame(loop)
   }catch(e){$('note').textContent='Camera blocked ('+e.name+'). Allow camera access, or use Photo.'}}
+function setWant(n){
+  want=n;try{localStorage.setItem('rr_want',n)}catch(e){}
+  document.querySelectorAll('#cnt button').forEach(b=>b.classList.toggle('on',+b.dataset.n===n));
+  if((hold||photoMode)&&frame.width>300){sig='';run()}}
+document.querySelectorAll('#cnt button').forEach(b=>b.onclick=()=>setWant(+b.dataset.n));
+setWant(want);
 start();
 </script>
 </body>

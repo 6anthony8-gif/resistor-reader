@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Resistor Reader v0.4</title>
+<title>Resistor Reader v0.5</title>
 <style>
 :root{--bg:#14161a;--panel:#1f2329;--text:#e9ecef;--muted:#9aa3ad;--accent:#f2b84b}
 *{box-sizing:border-box}
@@ -21,6 +21,11 @@ input[type=file]{display:none}
 #cnt{margin-top:10px;align-items:center;color:var(--muted);font-size:14px}
 #cnt button{padding:8px 14px;font-size:14px}
 #cnt button.on{outline:2px solid var(--accent);color:var(--accent)}
+details{margin-top:10px;color:var(--muted)}
+summary{padding:8px 0}
+#camctl label{display:block;margin:10px 0;font-size:14px}
+#camctl input[type=range]{width:100%;display:block}
+#camctl select{flex:none;padding:8px;font-size:14px;margin-left:8px}
 #result{font-size:42px;font-weight:700;margin:14px 0 2px}
 #sub{color:var(--muted);font-size:15px;min-height:22px}
 #bands{display:flex;gap:6px;margin:14px 0 8px}
@@ -34,20 +39,25 @@ select{flex:1;min-width:0;font-size:15px;padding:16px 2px;border:2px solid #0008
   <video id="video" autoplay playsinline muted></video>
   <canvas id="frame"></canvas>
   <canvas id="ov"></canvas>
-  <div id="guide"></div>
 </div>
 <main>
   <div class="row">
     <button id="hold">Hold</button>
     <button id="light">Light</button>
     <label class="btn">Photo<input id="photo" type="file" accept="image/*" capture="environment"></label>
+    <button id="lineb">Line</button><button id="reset" style="display:none">Reset line</button>
   </div>
   <div class="row" id="cnt"><span>Bands:</span><button data-n="0">Auto</button><button data-n="4">4</button><button data-n="5">5</button></div>
   <div id="result">—</div>
   <div id="sub">Lay the resistor on white paper along the dashed line.</div>
   <div id="bands"></div>
   <div id="note">Starting camera…</div>
-  <p class="tip">If a band’s colour looks wrong, tap it and pick the right one. The app remembers your corrections on this phone. On the image, the green line is the resistor body, orange boxes are the bands it used, and red dashed boxes are stripes it ignored. When held, tap a box to switch it on or off, or tap empty space to add a band.</p>
+  <details><summary>Camera settings</summary><div id="camctl">Waiting for camera…</div></details>
+  <details><summary>Calibration</summary>
+    <p id="lcount" class="tip"></p>
+    <div class="row"><button id="exp">Export</button><label class="btn">Import<input id="imp" type="file" accept=".json,application/json"></label><button id="clr">Clear</button></div>
+  </details>
+  <p class="tip">If a band’s colour looks wrong, tap it and pick the right one. The app remembers your corrections on this phone. On the image, the green line is the resistor body, orange boxes are the bands it used, and red dashed boxes are stripes it ignored. When held, tap a box to switch it on or off, or tap empty space to add a band. Use Line to draw the reading line at an angle.</p>
 </main>
 
 <script>
@@ -55,7 +65,7 @@ const $=id=>document.getElementById(id);
 const video=$('video'),frame=$('frame'),fctx=frame.getContext('2d',{willReadFrequently:true});
 let track=null,live=false,photoMode=false,hold=false,lightOn=false,last=0,sig='';
 let want=0;try{want=+localStorage.getItem('rr_want')||0}catch(e){}
-let cur=null;
+let cur=null,line=null,lineMode=false,tmp=null;
 let learned=[];try{learned=JSON.parse(localStorage.getItem('rr_learned')||'[]')}catch(e){}
 const save=()=>{try{localStorage.setItem('rr_learned',JSON.stringify(learned.slice(-200)))}catch(e){}};
 
@@ -84,29 +94,37 @@ function classify(f){
 
 // Find the resistor body and its bands along the middle line
 function analyse(){
-  const w=frame.width,h=frame.height,R=5,x0=Math.round(w*.05),n=Math.round(w*.9),y=h>>1;
-  const d=fctx.getImageData(x0,y-R,n,2*R+1).data,col=[];
+  const w=frame.width,h=frame.height,R=5;
+  const L=line||{ax:w*.05,ay:h/2,bx:w*.95,by:h/2};
+  const n=Math.round(Math.hypot(L.bx-L.ax,L.by-L.ay)),ux=(L.bx-L.ax)/n,uy=(L.by-L.ay)/n;
+  const img=fctx.getImageData(0,0,w,h).data;
+  // pixel at i along the line and k across it (nearest pixel)
+  const at=(i,k)=>{
+    const x=Math.min(w-1,Math.max(0,Math.round(L.ax+ux*i-uy*k))),y=Math.min(h-1,Math.max(0,Math.round(L.ay+uy*i+ux*k)));
+    return(y*w+x)*4};
+  const col=[];
   for(let i=0;i<n;i++){
     const c=[[],[],[]];
-    for(let k=0;k<=2*R;k++){const p=(k*n+i)*4;c[0].push(d[p]);c[1].push(d[p+1]);c[2].push(d[p+2])}
+    for(let k=-R;k<=R;k++){const p=at(i,k);c[0].push(img[p]);c[1].push(img[p+1]);c[2].push(img[p+2])}
     col.push(c.map(med))}
-  // white paper reference, taken from a strip above the line
-  const py=Math.max(3,y-Math.round(h*.15)),pd=fctx.getImageData(x0,py-3,n,7).data,pc=[[],[],[]];
-  for(let p=0;p<pd.length;p+=16){pc[0].push(pd[p]);pc[1].push(pd[p+1]);pc[2].push(pd[p+2])}
+  // white paper reference, taken beside the line (on whichever side has room)
+  const off=Math.round(h*.15),mx=L.ax+ux*n/2,my=L.ay+uy*n/2,qx=mx+uy*off,qy=my-ux*off;
+  const sg=(qx>=3&&qy>=3&&qx<w-3&&qy<h-3)?-1:1,pc=[[],[],[]];
+  for(let i=0;i<n;i+=4)for(let k=-3;k<=3;k+=2){const p=at(i,sg*off+k);pc[0].push(img[p]);pc[1].push(img[p+1]);pc[2].push(img[p+2])}
   const paper=pc.map(med).map(v=>Math.max(v,30));
   // body colour = most common vivid hue
   const hv=col.map(c=>hsv(c[0],c[1],c[2])),vivid=hv.map(q=>q.s>=.3&&q.v>=.25),bins=new Array(36).fill(0);
   hv.forEach((q,i)=>{if(vivid[i])bins[Math.floor(q.h/10)%36]++});
   let pk=0,best=-1;
   for(let b=0;b<36;b++){const s=bins[b]+bins[(b+1)%36]+bins[(b+35)%36];if(s>best){best=s;pk=b}}
-  if(best<n*.03)return mk({runs:[],bs:0,be:0,x0,col,paper,none:true});
+  if(best<n*.03)return mk({runs:[],bs:0,be:0,L,ux,uy,col,paper,none:true});
   const ph=pk*10+5,like=hv.map((q,i)=>vivid[i]&&hd(q.h,ph)<=25);
   // longest run of body-coloured columns (gaps allowed for bands)
   const gm=Math.round(n*.06);let bs=-1,be=-1,sc=-1,ec=-1,cn=0,bc=0;
   for(let i=0;i<n;i++)if(like[i]){
     if(sc<0||i-ec>gm){sc=i;cn=0}
     ec=i;cn++;if(cn>bc){bc=cn;bs=sc;be=ec}}
-  if(bc<n*.04)return mk({runs:[],bs:0,be:0,x0,col,paper,none:true});
+  if(bc<n*.04)return mk({runs:[],bs:0,be:0,L,ux,uy,col,paper,none:true});
   const bodyCols=[];for(let i=bs;i<=be;i++)if(like[i])bodyCols.push(col[i]);
   const body=[0,1,2].map(k=>med(bodyCols.map(v=>v[k])));
   // bands = stretches inside the body that are not body-coloured, or much darker
@@ -118,7 +136,7 @@ function analyse(){
   runs=runs.filter(q=>q.b-q.a+1>=minW);
   runs.forEach(q=>{q.str=0;for(let i=q.a;i<=q.b;i++)q.str+=dist(col[i],body)});
   runs.slice().sort((p,q)=>q.str-p.str).forEach((q,i)=>q.keep=i<(want||5));
-  return mk({runs,bs,be,x0,col,paper})}
+  return mk({runs,bs,be,L,ux,uy,col,paper})}
 
 // build the band list from whichever stripes are switched on
 function mk(a){
@@ -165,7 +183,7 @@ function render(bands){
     s.style.color=lum(b.rgb)>110?'#000':'#fff';
     COLORS.forEach(c=>{const o=new Option(c,c);if(c===b.name)o.selected=true;s.add(o)});
     s.onfocus=()=>setHold(true);
-    s.onchange=()=>{b.name=s.value;learned.push({c:s.value,f:b.f});save();render(bands)};
+    s.onchange=()=>{b.name=s.value;learned.push({c:s.value,f:b.f});save();calInfo();render(bands)};
     box.appendChild(s)});
   if(res&&res.ohms!==undefined){
     $('result').textContent=fmt(res.ohms)+' ±'+res.tol+'%';
@@ -176,20 +194,24 @@ function render(bands){
     $('sub').textContent=res?res.err:'Found '+bands.length+' bands, expected '+(want||'4 or 5')+'. Check the outlines on the image.'}}
 
 // outline what was found: green = body, orange = bands used (numbered), red dashed = ignored
-function draw(a){
+function draw(a,tmp){
   const o=$('ov'),c=o.getContext('2d');
   o.width=frame.width;o.height=frame.height;
-  if(!a)return;
-  const y=frame.height>>1,s=Math.max(1,frame.width/640),X=a.x0;
+  const s=Math.max(1,frame.width/640);
   c.lineWidth=2*s;c.font='bold '+16*s+'px sans-serif';
-  c.strokeStyle='#4cd964';c.beginPath();c.moveTo(X+a.bs,y-34*s);c.lineTo(X+a.be,y-34*s);c.stroke();
-  let k=0;
-  a.runs.forEach(r=>{
-    c.strokeStyle=c.fillStyle=r.keep?'#f2b84b':'#ff453a';
-    c.setLineDash(r.keep?[]:[4*s,4*s]);
-    c.strokeRect(X+r.a,y-26*s,r.b-r.a+1,52*s);
-    if(r.keep)c.fillText(String(++k),X+r.a,y+46*s)});
-  c.setLineDash([])}
+  if(tmp){c.fillStyle='#f2b84b';c.beginPath();c.arc(tmp.x,tmp.y,8*s,0,7);c.fill()}
+  if(!a)return;
+  c.save();c.translate(a.L.ax,a.L.ay);c.rotate(Math.atan2(a.uy,a.ux));
+  c.strokeStyle='#f2b84b';c.setLineDash([8*s,6*s]);c.beginPath();c.moveTo(0,0);c.lineTo(a.col.length,0);c.stroke();c.setLineDash([]);
+  if(!a.none){
+    c.strokeStyle='#4cd964';c.beginPath();c.moveTo(a.bs,-34*s);c.lineTo(a.be,-34*s);c.stroke();
+    let k=0;
+    a.runs.forEach(r=>{
+      c.strokeStyle=c.fillStyle=r.keep?'#f2b84b':'#ff453a';
+      c.setLineDash(r.keep?[]:[4*s,4*s]);
+      c.strokeRect(r.a,-26*s,r.b-r.a+1,52*s);
+      if(r.keep)c.fillText(String(++k),r.a,46*s)})}
+  c.restore()}
 
 function run(){
   const a=cur=analyse();draw(a);
@@ -207,8 +229,8 @@ function loop(t){
 
 function showFrame(b){frame.style.display=b?'block':'none';video.style.display=b?'none':'block';$('ov').style.pointerEvents=b?'auto':'none'}
 function setHold(v){hold=v;$('hold').textContent=v?'Resume':'Hold';showFrame(v||photoMode);
-  $('note').textContent=v?'Tap a box to switch it off or on. Tap empty space to add a band.':''}
-$('hold').onclick=()=>{photoMode=false;setHold(!hold)};
+  $('note').textContent=v?HINT:''}
+$('hold').onclick=()=>{if(photoMode){line=null;$('reset').style.display='none'}photoMode=false;setHold(!hold)};
 
 $('light').onclick=async()=>{
   const caps=track&&track.getCapabilities?track.getCapabilities():{};
@@ -226,7 +248,7 @@ $('photo').onchange=e=>{
     frame.width=Math.round(im.width*k);frame.height=Math.round(im.height*k);
     fctx.drawImage(im,0,0,frame.width,frame.height);
     photoMode=true;video.style.display='none';frame.style.display='block';
-    setHold(true);sig='';run();URL.revokeObjectURL(im.src)};
+    line=null;$('reset').style.display='none';setHold(true);sig='';run();URL.revokeObjectURL(im.src)};
   im.src=URL.createObjectURL(f)};
 
 async function start(){
@@ -234,21 +256,80 @@ async function start(){
   try{
     const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}},audio:false});
     video.srcObject=stream;track=stream.getVideoTracks()[0];live=true;$('note').textContent='';
+    if(Object.keys(camSet).length)track.applyConstraints({advanced:[camSet]}).catch(()=>{});
+    setTimeout(camPanel,500);
     requestAnimationFrame(loop)
   }catch(e){$('note').textContent='Camera blocked ('+e.name+'). Allow camera access, or use Photo.'}}
+const HINT='Tap a box to switch it off or on. Tap empty space to add a band.';
 // on a held image: tap a box to toggle it, or tap empty space to add a band there
 $('ov').onclick=e=>{
   if(!cur||!(hold||photoMode))return;
-  const r=$('ov').getBoundingClientRect(),fx=(e.clientX-r.left)/r.width*frame.width-cur.x0,n=cur.col.length;
-  if(fx<0||fx>=n)return;
-  const tol=Math.round(frame.width/100),hit=cur.runs.find(q=>fx>=q.a-tol&&fx<=q.b+tol);
+  const r=$('ov').getBoundingClientRect(),fx=(e.clientX-r.left)/r.width*frame.width,fy=(e.clientY-r.top)/r.height*frame.height;
+  if(lineMode){
+    if(!tmp){tmp={x:fx,y:fy};draw(cur,tmp);$('note').textContent='Now tap the other end of the line.';return}
+    sig='';
+    if(Math.hypot(fx-tmp.x,fy-tmp.y)>40){line={ax:tmp.x,ay:tmp.y,bx:fx,by:fy};$('reset').style.display='';run()}
+    lineMode=false;tmp=null;$('note').textContent=HINT;return}
+  const t=(fx-cur.L.ax)*cur.ux+(fy-cur.L.ay)*cur.uy,n=cur.col.length;
+  if(t<0||t>=n)return;
+  const tol=Math.round(frame.width/100),hit=cur.runs.find(q=>t>=q.a-tol&&t<=q.b+tol);
   if(hit)hit.keep=!hit.keep;
   else{
     const ws=cur.runs.filter(q=>q.keep).map(q=>q.b-q.a+1);
     const w=ws.length?med(ws):Math.max(4,Math.round((cur.be-cur.bs)*.03));
-    cur.runs.push({a:Math.max(0,Math.round(fx-w/2)),b:Math.min(n-1,Math.round(fx+w/2)),keep:true});
+    cur.runs.push({a:Math.max(0,Math.round(t-w/2)),b:Math.min(n-1,Math.round(t+w/2)),keep:true});
     cur.runs.sort((p,q)=>p.a-q.a)}
   cur.none=false;mk(cur);draw(cur);sig='';render(cur.bands)};
+
+// draw the reading line yourself: tap one end of the resistor, then the other
+$('lineb').onclick=()=>{setHold(true);lineMode=true;tmp=null;$('note').textContent='Tap one end of the resistor, then the other end.'};
+$('reset').onclick=()=>{line=null;$('reset').style.display='none';sig='';if(hold||photoMode)run()};
+
+// calibration: corrections save automatically; export/import for backup or sharing
+function calInfo(){$('lcount').textContent=learned.length+' colour corrections are saved on this phone. They are kept automatically.'}
+$('exp').onclick=()=>{const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify({learned})],{type:'application/json'}));
+  a.download='resistor-calibration.json';a.click()};
+$('imp').onchange=e=>{const f=e.target.files[0];if(!f)return;
+  f.text().then(t=>{try{
+    const d=JSON.parse(t);if(!Array.isArray(d.learned))throw 0;
+    learned=learned.concat(d.learned.filter(l=>COLORS.includes(l.c)&&Array.isArray(l.f)&&l.f.length===3)).slice(-200);
+    save();calInfo();$('note').textContent='Calibration imported.'
+  }catch(err){$('note').textContent='That isn’t a calibration file.'}})};
+$('clr').onclick=()=>{if(confirm('Delete all saved colour corrections?')){learned=[];save();calInfo()}};
+calInfo();
+
+// live camera controls, shown only for what this phone and browser offer
+const CAMR=[['exposureCompensation','Brightness (exposure)'],['brightness','Brightness'],['contrast','Contrast'],['saturation','Saturation'],['sharpness','Sharpness'],['colorTemperature','White balance (K)'],['zoom','Zoom'],['focusDistance','Focus distance']];
+const CAMM=[['whiteBalanceMode','White balance'],['focusMode','Focus'],['exposureMode','Exposure']];
+let camSet={};try{camSet=JSON.parse(localStorage.getItem('rr_cam')||'{}')}catch(e){}
+async function setCam(o){
+  Object.assign(camSet,o);
+  try{localStorage.setItem('rr_cam',JSON.stringify(camSet))}catch(e){}
+  try{await track.applyConstraints({advanced:[o]})}catch(e){$('note').textContent='That setting isn’t supported on this camera.'}}
+function camPanel(){
+  const box=$('camctl'),caps=track&&track.getCapabilities?track.getCapabilities():{};
+  box.innerHTML='';
+  CAMM.forEach(([k,t])=>{
+    if(!caps[k]||caps[k].length<2)return;
+    const l=document.createElement('label'),sl=document.createElement('select');
+    l.append(t);
+    caps[k].forEach(v=>{const o=new Option(v,v);if(camSet[k]===v)o.selected=true;sl.add(o)});
+    sl.onchange=()=>setCam({[k]:sl.value});l.append(sl);box.append(l)});
+  CAMR.forEach(([k,t])=>{
+    const c=caps[k];if(!c||c.max===undefined)return;
+    const l=document.createElement('label'),r=document.createElement('input');
+    l.append(t);r.type='range';r.min=c.min;r.max=c.max;r.step=c.step||(c.max-c.min)/100;
+    r.value=camSet[k]!==undefined?camSet[k]:(c.min+c.max)/2;
+    r.oninput=()=>{const o={[k]:+r.value};
+      if(k==='colorTemperature')o.whiteBalanceMode='manual';
+      if(k==='focusDistance')o.focusMode='manual';
+      setCam(o)};
+    l.append(r);box.append(l)});
+  if(!box.children.length){box.textContent='This phone’s browser doesn’t offer camera controls. Photo mode uses your phone’s own camera settings.';return}
+  const b=document.createElement('button');b.textContent='Reset camera settings';
+  b.onclick=()=>{try{localStorage.removeItem('rr_cam')}catch(e){}location.reload()};
+  box.append(b)}
 
 function setWant(n){
   want=n;try{localStorage.setItem('rr_want',n)}catch(e){}

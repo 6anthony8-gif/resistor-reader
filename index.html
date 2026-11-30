@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Resistor Reader v0.7</title>
+<title>Resistor Reader v0.8</title>
 <style>
 :root{--bg:#14161a;--panel:#1f2329;--text:#e9ecef;--muted:#9aa3ad;--accent:#f2b84b}
 *{box-sizing:border-box}
@@ -143,7 +143,7 @@ function analyse(){
   runs=runs.filter(q=>q.b-q.a+1>=minW);
   runs.forEach(q=>{q.str=0;for(let i=q.a;i<=q.b;i++)q.str+=dist(col[i],body)});
   runs.slice().sort((p,q)=>q.str-p.str).forEach((q,i)=>q.keep=i<(want||5));
-  return mk({runs,bs,be,L,ux,uy,col,paper})}
+  return mk({runs,bs,be,L,ux,uy,col,paper,body})}
 
 // build the band list from whichever stripes are switched on
 function mk(a){
@@ -263,7 +263,7 @@ $('photo').onchange=e=>{
 async function start(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('note').textContent='Live camera isn’t available here. Use Photo instead.';return}
   try{
-    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}},audio:false});
+    const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}},audio:false});
     video.srcObject=stream;track=stream.getVideoTracks()[0];live=true;$('note').textContent='';
     if(Object.keys(camSet).length)track.applyConstraints({advanced:[camSet]}).catch(()=>{});
     setTimeout(camPanel,500);
@@ -286,7 +286,16 @@ $('ov').onclick=e=>{
   else{
     const ws=cur.runs.filter(q=>q.keep).map(q=>q.b-q.a+1);
     const w=ws.length?med(ws):Math.max(4,Math.round((cur.be-cur.bs)*.03));
-    cur.runs.push({a:Math.max(0,Math.round(t-w/2)),b:Math.min(n-1,Math.round(t+w/2)),keep:true});
+    // snap to the real band: find the strongest colour change near the tap, then follow it out to its edges
+    const base=cur.body||[0,1,2].map(k=>med(cur.col.map(v=>v[k]))),d=cur.col.map(c=>dist(c,base));
+    const lo=Math.max(0,Math.round(t-w*1.2)),hi=Math.min(n-1,Math.round(t+w*1.2));
+    let pk=Math.round(t),pv=-1;
+    for(let i=lo;i<=hi;i++){const v=(d[i-1]||0)+d[i]+(d[i+1]||0);if(v>pv){pv=v;pk=i}}
+    let a=pk,b=pk;const half=d[pk]*.5;
+    while(a>lo&&d[a-1]>half)a--;
+    while(b<hi&&d[b+1]>half)b++;
+    if(d[pk]<40||b-a<2){a=Math.round(t-w/2);b=Math.round(t+w/2)}
+    cur.runs.push({a:Math.max(0,a),b:Math.min(n-1,b),keep:true});
     cur.runs.sort((p,q)=>p.a-q.a)}
   cur.none=false;mk(cur);draw(cur);sig='';render(cur.bands)};
 

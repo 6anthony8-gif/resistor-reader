@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Resistor Reader v0.5</title>
+<title>Resistor Reader v0.6</title>
 <style>
 :root{--bg:#14161a;--panel:#1f2329;--text:#e9ecef;--muted:#9aa3ad;--accent:#f2b84b}
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--text)}
-#wrap{position:relative;max-width:640px;margin:0 auto;background:#000}
+#wrap{position:sticky;top:0;z-index:5;max-width:640px;margin:0 auto;background:#000}
 video,#frame{width:100%;display:block}
 #frame{display:none}
 #guide{position:absolute;left:5%;right:5%;top:50%;border-top:2px dashed var(--accent);pointer-events:none}
@@ -21,6 +21,9 @@ input[type=file]{display:none}
 #cnt{margin-top:10px;align-items:center;color:var(--muted);font-size:14px}
 #cnt button{padding:8px 14px;font-size:14px}
 #cnt button.on{outline:2px solid var(--accent);color:var(--accent)}
+button:disabled{opacity:.4}
+.sz{display:block;margin:10px 0;font-size:14px}
+.sz input{width:100%;display:block}
 details{margin-top:10px;color:var(--muted)}
 summary{padding:8px 0}
 #camctl label{display:block;margin:10px 0;font-size:14px}
@@ -51,11 +54,14 @@ select{flex:1;min-width:0;font-size:15px;padding:16px 2px;border:2px solid #0008
   <div id="result">—</div>
   <div id="sub">Lay the resistor on white paper along the dashed line.</div>
   <div id="bands"></div>
+  <div class="row"><button id="undo">Undo last colour</button></div>
   <div id="note">Starting camera…</div>
-  <details><summary>Camera settings</summary><div id="camctl">Waiting for camera…</div></details>
+  <details><summary>Camera settings</summary>
+    <label class="sz">Image size<input id="size" type="range" min="35" max="100" step="5"></label>
+    <div id="camctl">Waiting for camera…</div></details>
   <details><summary>Calibration</summary>
     <p id="lcount" class="tip"></p>
-    <div class="row"><button id="exp">Export</button><label class="btn">Import<input id="imp" type="file" accept=".json,application/json"></label><button id="clr">Clear</button></div>
+    <div class="row"><button id="exp">Export</button><label class="btn">Import<input id="imp" type="file" accept=".json,application/json"></label><button id="clr">Clear all</button></div>
   </details>
   <p class="tip">If a band’s colour looks wrong, tap it and pick the right one. The app remembers your corrections on this phone. On the image, the green line is the resistor body, orange boxes are the bands it used, and red dashed boxes are stripes it ignored. When held, tap a box to switch it on or off, or tap empty space to add a band. Use Line to draw the reading line at an angle.</p>
 </main>
@@ -286,7 +292,7 @@ $('lineb').onclick=()=>{setHold(true);lineMode=true;tmp=null;$('note').textConte
 $('reset').onclick=()=>{line=null;$('reset').style.display='none';sig='';if(hold||photoMode)run()};
 
 // calibration: corrections save automatically; export/import for backup or sharing
-function calInfo(){$('lcount').textContent=learned.length+' colour corrections are saved on this phone. They are kept automatically.'}
+function calInfo(){$('lcount').textContent=learned.length+' colour corrections are saved on this phone. They are kept automatically.';$('undo').disabled=!learned.length}
 $('exp').onclick=()=>{const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([JSON.stringify({learned})],{type:'application/json'}));
   a.download='resistor-calibration.json';a.click()};
@@ -296,8 +302,20 @@ $('imp').onchange=e=>{const f=e.target.files[0];if(!f)return;
     learned=learned.concat(d.learned.filter(l=>COLORS.includes(l.c)&&Array.isArray(l.f)&&l.f.length===3)).slice(-200);
     save();calInfo();$('note').textContent='Calibration imported.'
   }catch(err){$('note').textContent='That isn’t a calibration file.'}})};
-$('clr').onclick=()=>{if(confirm('Delete all saved colour corrections?')){learned=[];save();calInfo()}};
+$('clr').onclick=()=>{if(confirm('Clear ALL saved colour corrections? This can’t be undone.')){learned=[];save();calInfo()}};
 calInfo();
+
+// undo the most recent colour correction
+$('undo').onclick=()=>{
+  if(!learned.length)return;
+  learned.pop();save();calInfo();
+  if(cur&&cur.bands){cur.bands.forEach(b=>b.name=classify(b.f));sig='';render(cur.bands)}
+  $('note').textContent='Last colour correction removed.'};
+
+// size of the camera window (the window also stays at the top while you scroll)
+function setSize(v){$('wrap').style.width=v+'%';try{localStorage.setItem('rr_size',v)}catch(e){}}
+let sz=70;try{sz=+localStorage.getItem('rr_size')||70}catch(e){}
+$('size').value=sz;setSize(sz);$('size').oninput=e=>setSize(+e.target.value);
 
 // live camera controls, shown only for what this phone and browser offer
 const CAMR=[['exposureCompensation','Brightness (exposure)'],['brightness','Brightness'],['contrast','Contrast'],['saturation','Saturation'],['sharpness','Sharpness'],['colorTemperature','White balance (K)'],['zoom','Zoom'],['focusDistance','Focus distance']];

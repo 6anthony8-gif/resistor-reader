@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Resistor Reader v0.6</title>
+<title>Resistor Reader v0.7</title>
 <style>
 :root{--bg:#14161a;--panel:#1f2329;--text:#e9ecef;--muted:#9aa3ad;--accent:#f2b84b}
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--text)}
-#wrap{position:sticky;top:0;z-index:5;max-width:640px;margin:0 auto;background:#000}
-video,#frame{width:100%;display:block}
-#frame{display:none}
+#wrap{position:relative;max-width:640px;margin:0 auto;background:#000}
+#frame{width:100%;display:block}
+video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 #guide{position:absolute;left:5%;right:5%;top:50%;border-top:2px dashed var(--accent);pointer-events:none}
 main{max-width:640px;margin:0 auto;padding:10px 12px}
 .row{display:flex;gap:8px;flex-wrap:wrap}
@@ -48,7 +48,7 @@ select{flex:1;min-width:0;font-size:15px;padding:16px 2px;border:2px solid #0008
     <button id="hold">Hold</button>
     <button id="light">Light</button>
     <label class="btn">Photo<input id="photo" type="file" accept="image/*" capture="environment"></label>
-    <button id="lineb">Line</button><button id="reset" style="display:none">Reset line</button>
+    <button id="lineb">Line</button><button id="reset" style="display:none">Reset line</button><button id="cropb">Crop</button><button id="cropr" style="display:none">Reset crop</button>
   </div>
   <div class="row" id="cnt"><span>Bands:</span><button data-n="0">Auto</button><button data-n="4">4</button><button data-n="5">5</button></div>
   <div id="result">—</div>
@@ -57,7 +57,6 @@ select{flex:1;min-width:0;font-size:15px;padding:16px 2px;border:2px solid #0008
   <div class="row"><button id="undo">Undo last colour</button></div>
   <div id="note">Starting camera…</div>
   <details><summary>Camera settings</summary>
-    <label class="sz">Image size<input id="size" type="range" min="35" max="100" step="5"></label>
     <div id="camctl">Waiting for camera…</div></details>
   <details><summary>Calibration</summary>
     <p id="lcount" class="tip"></p>
@@ -71,7 +70,9 @@ const $=id=>document.getElementById(id);
 const video=$('video'),frame=$('frame'),fctx=frame.getContext('2d',{willReadFrequently:true});
 let track=null,live=false,photoMode=false,hold=false,lightOn=false,last=0,sig='';
 let want=0;try{want=+localStorage.getItem('rr_want')||0}catch(e){}
-let cur=null,line=null,lineMode=false,tmp=null;
+let cur=null,line=null,lineMode=false,tmp=null,cropMode=false,cropWasHold=false,liveCrop=null,cr=null,drag=null;
+let crop={x:0,y:0,w:1,h:1};try{const c=JSON.parse(localStorage.getItem('rr_crop')||'null');if(c&&c.w>.05&&c.h>.05)crop=c}catch(e){}
+const full=document.createElement('canvas'),fullc=full.getContext('2d');
 let learned=[];try{learned=JSON.parse(localStorage.getItem('rr_learned')||'[]')}catch(e){}
 const save=()=>{try{localStorage.setItem('rr_learned',JSON.stringify(learned.slice(-200)))}catch(e){}};
 
@@ -114,7 +115,7 @@ function analyse(){
     for(let k=-R;k<=R;k++){const p=at(i,k);c[0].push(img[p]);c[1].push(img[p+1]);c[2].push(img[p+2])}
     col.push(c.map(med))}
   // white paper reference, taken beside the line (on whichever side has room)
-  const off=Math.round(h*.15),mx=L.ax+ux*n/2,my=L.ay+uy*n/2,qx=mx+uy*off,qy=my-ux*off;
+  const off=Math.round(h*(crop.h<.95?.38:.15)),mx=L.ax+ux*n/2,my=L.ay+uy*n/2,qx=mx+uy*off,qy=my-ux*off;
   const sg=(qx>=3&&qy>=3&&qx<w-3&&qy<h-3)?-1:1,pc=[[],[],[]];
   for(let i=0;i<n;i+=4)for(let k=-3;k<=3;k+=2){const p=at(i,sg*off+k);pc[0].push(img[p]);pc[1].push(img[p+1]);pc[2].push(img[p+2])}
   const paper=pc.map(med).map(v=>Math.max(v,30));
@@ -227,16 +228,16 @@ function run(){
   if(s!==sig||photoMode){sig=s;render(a.bands)}}
 
 function loop(t){
-  if(live&&!photoMode&&!hold&&video.videoWidth&&t-last>200){
-    last=t;
-    if(frame.width!==video.videoWidth){frame.width=video.videoWidth;frame.height=video.videoHeight}
-    fctx.drawImage(video,0,0);run()}
+  if(live&&!photoMode&&!hold&&video.videoWidth){
+    if(full.width!==video.videoWidth){full.width=video.videoWidth;full.height=video.videoHeight}
+    fullc.drawImage(video,0,0);applyCrop();
+    if(t-last>200){last=t;run()}}
   requestAnimationFrame(loop)}
 
-function showFrame(b){frame.style.display=b?'block':'none';video.style.display=b?'none':'block';$('ov').style.pointerEvents=b?'auto':'none'}
+function showFrame(b){$('ov').style.pointerEvents=b?'auto':'none'}
 function setHold(v){hold=v;$('hold').textContent=v?'Resume':'Hold';showFrame(v||photoMode);
   $('note').textContent=v?HINT:''}
-$('hold').onclick=()=>{if(photoMode){line=null;$('reset').style.display='none'}photoMode=false;setHold(!hold)};
+$('hold').onclick=()=>{if(cropMode)return;if(photoMode){line=null;$('reset').style.display='none';if(liveCrop){crop=liveCrop;liveCrop=null;cropUi()}}photoMode=false;setHold(!hold)};
 
 $('light').onclick=async()=>{
   const caps=track&&track.getCapabilities?track.getCapabilities():{};
@@ -251,9 +252,11 @@ $('photo').onchange=e=>{
   const im=new Image();
   im.onload=()=>{
     const k=Math.min(1,1280/im.width);
-    frame.width=Math.round(im.width*k);frame.height=Math.round(im.height*k);
-    fctx.drawImage(im,0,0,frame.width,frame.height);
-    photoMode=true;video.style.display='none';frame.style.display='block';
+    full.width=Math.round(im.width*k);full.height=Math.round(im.height*k);
+    fullc.drawImage(im,0,0,full.width,full.height);
+    if(!photoMode)liveCrop={...crop};
+    crop={x:0,y:0,w:1,h:1};cropMode=false;$('cropb').textContent='Crop';cropUi();
+    photoMode=true;applyCrop();
     line=null;$('reset').style.display='none';setHold(true);sig='';run();URL.revokeObjectURL(im.src)};
   im.src=URL.createObjectURL(f)};
 
@@ -269,7 +272,7 @@ async function start(){
 const HINT='Tap a box to switch it off or on. Tap empty space to add a band.';
 // on a held image: tap a box to toggle it, or tap empty space to add a band there
 $('ov').onclick=e=>{
-  if(!cur||!(hold||photoMode))return;
+  if(cropMode||!cur||!(hold||photoMode))return;
   const r=$('ov').getBoundingClientRect(),fx=(e.clientX-r.left)/r.width*frame.width,fy=(e.clientY-r.top)/r.height*frame.height;
   if(lineMode){
     if(!tmp){tmp={x:fx,y:fy};draw(cur,tmp);$('note').textContent='Now tap the other end of the line.';return}
@@ -288,7 +291,7 @@ $('ov').onclick=e=>{
   cur.none=false;mk(cur);draw(cur);sig='';render(cur.bands)};
 
 // draw the reading line yourself: tap one end of the resistor, then the other
-$('lineb').onclick=()=>{setHold(true);lineMode=true;tmp=null;$('note').textContent='Tap one end of the resistor, then the other end.'};
+$('lineb').onclick=()=>{if(cropMode)return;setHold(true);lineMode=true;tmp=null;$('note').textContent='Tap one end of the resistor, then the other end.'};
 $('reset').onclick=()=>{line=null;$('reset').style.display='none';sig='';if(hold||photoMode)run()};
 
 // calibration: corrections save automatically; export/import for backup or sharing
@@ -312,10 +315,66 @@ $('undo').onclick=()=>{
   if(cur&&cur.bands){cur.bands.forEach(b=>b.name=classify(b.f));sig='';render(cur.bands)}
   $('note').textContent='Last colour correction removed.'};
 
-// size of the camera window (the window also stays at the top while you scroll)
-function setSize(v){$('wrap').style.width=v+'%';try{localStorage.setItem('rr_size',v)}catch(e){}}
-let sz=70;try{sz=+localStorage.getItem('rr_size')||70}catch(e){}
-$('size').value=sz;setSize(sz);$('size').oninput=e=>setSize(+e.target.value);
+// crop window: drag the box on the full image; only that part is then shown and read
+const pt=e=>{const r=$('ov').getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*frame.width,y:(e.clientY-r.top)/r.height*frame.height}};
+function cropUi(){$('cropr').style.display=(crop.w<.99||crop.h<.99||cropMode)?'':'none'}
+function applyCrop(){
+  const W=full.width,H=full.height;if(!W)return;
+  const sx=Math.round(crop.x*W),sy=Math.round(crop.y*H);
+  const sw=Math.max(8,Math.min(W-sx,Math.round(crop.w*W))),sh=Math.max(8,Math.min(H-sy,Math.round(crop.h*H)));
+  if(frame.width!==sw||frame.height!==sh){frame.width=sw;frame.height=sh}
+  fctx.drawImage(full,sx,sy,sw,sh,0,0,sw,sh)}
+function drawCrop(){
+  const o=$('ov'),c=o.getContext('2d'),W=frame.width,H=frame.height,s=Math.max(1,W/640);
+  o.width=W;o.height=H;
+  c.fillStyle='rgba(0,0,0,.55)';c.fillRect(0,0,W,H);c.clearRect(cr.x,cr.y,cr.w,cr.h);
+  c.strokeStyle=c.fillStyle='#f2b84b';c.lineWidth=3*s;c.strokeRect(cr.x,cr.y,cr.w,cr.h);
+  const hs=8*s,x2=cr.x+cr.w,y2=cr.y+cr.h,mx=cr.x+cr.w/2,my=cr.y+cr.h/2;
+  [[cr.x,cr.y],[x2,cr.y],[cr.x,y2],[x2,y2],[mx,cr.y],[mx,y2],[cr.x,my],[x2,my]].forEach(([x,y])=>c.fillRect(x-hs,y-hs,2*hs,2*hs))}
+function cropHit(x,y){
+  const t=Math.max(24,frame.width*.05),x2=cr.x+cr.w,y2=cr.y+cr.h;
+  const inX=x>cr.x-t&&x<x2+t,inY=y>cr.y-t&&y<y2+t;
+  if(!(inX&&inY))return null;
+  const m={l:Math.abs(x-cr.x)<t&&inY,r:Math.abs(x-x2)<t&&inY,t:Math.abs(y-cr.y)<t&&inX,b:Math.abs(y-y2)<t&&inX};
+  if(m.l||m.r||m.t||m.b)return m;
+  return(x>cr.x&&x<x2&&y>cr.y&&y<y2)?{move:true}:null}
+$('ov').onpointerdown=e=>{
+  if(!cropMode)return;
+  const p=pt(e),m=cropHit(p.x,p.y);
+  drag=m?{m,x:p.x,y:p.y,o:{...cr}}:null;
+  if(m)$('ov').setPointerCapture(e.pointerId)};
+$('ov').onpointermove=e=>{
+  if(!cropMode||!drag)return;
+  const p=pt(e),dx=p.x-drag.x,dy=p.y-drag.y,o=drag.o,m=drag.m,W=frame.width,H=frame.height,min=60;
+  let x=o.x,y=o.y,x2=o.x+o.w,y2=o.y+o.h;
+  if(m.move){x=Math.min(Math.max(0,o.x+dx),W-o.w);y=Math.min(Math.max(0,o.y+dy),H-o.h);x2=x+o.w;y2=y+o.h}
+  else{
+    if(m.l)x=Math.min(Math.max(0,o.x+dx),x2-min);
+    if(m.r)x2=Math.max(Math.min(W,x2+dx),x+min);
+    if(m.t)y=Math.min(Math.max(0,o.y+dy),y2-min);
+    if(m.b)y2=Math.max(Math.min(H,y2+dy),y+min)}
+  cr={x,y,w:x2-x,h:y2-y};drawCrop()};
+$('ov').onpointerup=()=>{drag=null};
+const saveCrop=()=>{if(!photoMode)try{localStorage.setItem('rr_crop',JSON.stringify(crop))}catch(e){}};
+$('cropb').onclick=()=>{
+  if(!full.width){$('note').textContent='Wait for the camera image first.';return}
+  if(!cropMode){
+    cropWasHold=hold||photoMode;setHold(true);cropMode=true;
+    $('cropb').textContent='Done';$('ov').style.touchAction='none';
+    frame.width=full.width;frame.height=full.height;fctx.drawImage(full,0,0);
+    cr={x:crop.x*full.width,y:crop.y*full.height,w:crop.w*full.width,h:crop.h*full.height};
+    drawCrop();cropUi();
+    $('note').textContent='Drag the corners, edges or middle of the box, then tap Done.'
+  }else{
+    cropMode=false;$('cropb').textContent='Crop';$('ov').style.touchAction='';
+    crop={x:cr.x/full.width,y:cr.y/full.height,w:cr.w/full.width,h:cr.h/full.height};
+    saveCrop();line=null;$('reset').style.display='none';applyCrop();cropUi();
+    if(cropWasHold){setHold(true);sig='';run()}else setHold(false)}};
+$('cropr').onclick=()=>{
+  crop={x:0,y:0,w:1,h:1};
+  if(cropMode){cr={x:0,y:0,w:full.width,h:full.height};drawCrop()}
+  else{saveCrop();line=null;$('reset').style.display='none';applyCrop();cropUi();if(hold||photoMode){sig='';run()}}};
+cropUi();
 
 // live camera controls, shown only for what this phone and browser offer
 const CAMR=[['exposureCompensation','Brightness (exposure)'],['brightness','Brightness'],['contrast','Contrast'],['saturation','Saturation'],['sharpness','Sharpness'],['colorTemperature','White balance (K)'],['zoom','Zoom'],['focusDistance','Focus distance']];

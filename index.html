@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Resistor Reader v0.8</title>
+<meta name="theme-color" content="#14161a">
+<title>Resistor Reader</title>
 <style>
 :root{--bg:#14161a;--panel:#1f2329;--text:#e9ecef;--muted:#9aa3ad;--accent:#f2b84b}
 *{box-sizing:border-box}
@@ -35,9 +36,37 @@ summary{padding:8px 0}
 select{flex:1;min-width:0;font-size:15px;padding:16px 2px;border:2px solid #0008;border-radius:8px;text-align:center;text-align-last:center}
 #note{color:var(--accent);font-size:14px;min-height:20px}
 .tip{color:var(--muted);font-size:14px}
+:root{--panel2:#262c34;--line:#2f363f}
+body{background:radial-gradient(1200px 600px at 50% -200px,#222a36,#14161a) fixed;min-height:100vh}
+header{display:flex;align-items:center;gap:12px;max-width:640px;margin:0 auto;padding:12px}
+header svg{width:68px;height:auto;display:block}
+header b{font-size:19px;letter-spacing:.2px}
+header small{display:block;color:var(--muted);font-size:12px}
+#wrap{width:calc(100% - 24px);max-width:616px;border-radius:12px;overflow:hidden;box-shadow:0 6px 24px #0008}
+button,label.btn{background:var(--panel2);border:1px solid var(--line);border-radius:10px;transition:transform .05s}
+button:active,label.btn:active{transform:scale(.97)}
+#hold{background:var(--accent);color:#1a1300;font-weight:700;border-color:transparent}
+.row{margin-top:10px}
+.tools button{font-size:14px;padding:10px 14px}
+.card{margin-top:14px;padding:14px 14px 12px;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+#result{color:var(--accent);margin:0 0 2px}
+details{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:2px 14px 8px}
+summary{cursor:pointer;color:var(--text)}
+footer{text-align:center;color:var(--muted);font-size:13px;padding:22px 0 30px}
+#splash{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;background:radial-gradient(900px 500px at 50% 30%,#26303d,#14161a);transition:opacity .6s}
+#splash.off{opacity:0;pointer-events:none}
+#splash svg{width:min(78vw,380px);height:auto;animation:rise .9s ease-out both}
+#splash h1{margin:8px 0 0;font-size:30px;letter-spacing:.3px}
+#splash p{margin:0;color:var(--muted)}
+#splash small{color:var(--muted);opacity:.8}
+#splash small+small{margin-top:14px}
+@keyframes rise{from{opacity:0;transform:translateY(10px) scale(.96)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){#splash svg{animation:none}#splash{transition:none}}
 </style>
 </head>
 <body>
+<header><span id="hlogo"></span><div><b>Resistor Reader</b><small>Colour bands to ohms</small></div></header>
+<div id="splash"><div id="slogo"></div><h1>Resistor Reader</h1><p>Read resistor colour bands with your phone’s camera</p><small id="sver"></small><small>Tap to start</small></div>
 <div id="wrap">
   <video id="video" autoplay playsinline muted></video>
   <canvas id="frame"></canvas>
@@ -48,13 +77,17 @@ select{flex:1;min-width:0;font-size:15px;padding:16px 2px;border:2px solid #0008
     <button id="hold">Hold</button>
     <button id="light">Light</button>
     <label class="btn">Photo<input id="photo" type="file" accept="image/*" capture="environment"></label>
+  </div>
+  <div class="row tools">
     <button id="lineb">Line</button><button id="reset" style="display:none">Reset line</button><button id="cropb">Crop</button><button id="cropr" style="display:none">Reset crop</button>
   </div>
   <div class="row" id="cnt"><span>Bands:</span><button data-n="0">Auto</button><button data-n="4">4</button><button data-n="5">5</button></div>
+  <section class="card">
   <div id="result">—</div>
   <div id="sub">Lay the resistor on white paper along the dashed line.</div>
   <div id="bands"></div>
   <div class="row"><button id="undo">Undo last colour</button></div>
+  </section>
   <div id="note">Starting camera…</div>
   <details><summary>Camera settings</summary>
     <div id="camctl">Waiting for camera…</div></details>
@@ -64,6 +97,7 @@ select{flex:1;min-width:0;font-size:15px;padding:16px 2px;border:2px solid #0008
   </details>
   <p class="tip">If a band’s colour looks wrong, tap it and pick the right one. The app remembers your corrections on this phone. On the image, the green line is the resistor body, orange boxes are the bands it used, and red dashed boxes are stripes it ignored. When held, tap a box to switch it on or off, or tap empty space to add a band. Use Line to draw the reading line at an angle.</p>
 </main>
+<footer id="foot"></footer>
 
 <script>
 const $=id=>document.getElementById(id);
@@ -423,6 +457,13 @@ function setWant(n){
   if((hold||photoMode)&&frame.width>300){sig='';run()}}
 document.querySelectorAll('#cnt button').forEach(b=>b.onclick=()=>setWant(+b.dataset.n));
 setWant(want);
+const VERSION='1.0';
+const LOGO='<svg viewBox="0 0 400 90" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></linearGradient></defs><rect y="43" width="400" height="4" fill="#aeb2b8"/><rect x="105" y="25" width="190" height="40" fill="#4aa3d8"/><rect x="72" y="17" width="58" height="56" rx="22" fill="#4aa3d8"/><rect x="270" y="17" width="58" height="56" rx="22" fill="#4aa3d8"/><rect x="96" y="17" width="9" height="56" fill="#c62828"/><rect x="122" y="17" width="9" height="56" fill="#c62828"/><rect x="148" y="25" width="9" height="40" fill="#1b1b1b"/><rect x="174" y="25" width="9" height="40" fill="#1b1b1b"/><rect x="266" y="25" width="9" height="40" fill="#6b3a1e"/><rect x="72" y="17" width="256" height="56" rx="22" fill="url(#lg)"/></svg>';
+$('hlogo').innerHTML=LOGO;$('slogo').innerHTML=LOGO.replace('id="lg"','id="lg2"').replace('url(#lg)','url(#lg2)');
+$('foot').textContent='Resistor Reader v'+VERSION;
+$('sver').textContent='Version '+VERSION;
+const closeSplash=()=>$('splash').classList.add('off');
+$('splash').onclick=closeSplash;setTimeout(closeSplash,2600);
 start();
 </script>
 </body>

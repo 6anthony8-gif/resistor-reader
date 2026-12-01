@@ -128,7 +128,7 @@ const $=id=>document.getElementById(id);
 const video=$('video'),frame=$('frame'),fctx=frame.getContext('2d',{willReadFrequently:true});
 let track=null,live=false,photoMode=false,hold=false,lightOn=false,last=0,sig='';
 let want=0;try{want=+localStorage.getItem('rr_want')||0}catch(e){}
-let cur=null,line=null,lineMode=false,tmp=null,cropMode=false,cropWasHold=false,liveCrop=null,cr=null,drag=null;
+let pend='',cur=null,line=null,lineMode=false,tmp=null,cropMode=false,cropWasHold=false,liveCrop=null,cr=null,drag=null;
 let crop={x:0,y:0,w:1,h:1};try{const c=JSON.parse(localStorage.getItem('rr_crop')||'null');if(c&&c.w>.05&&c.h>.05)crop=c}catch(e){}
 const full=document.createElement('canvas'),fullc=full.getContext('2d');
 let learned=[];try{learned=JSON.parse(localStorage.getItem('rr_learned')||'[]')}catch(e){}
@@ -150,16 +150,17 @@ function hsv(r,g,b){r/=255;g/=255;b/=255;const mx=Math.max(r,g,b),mn=Math.min(r,
   return{h,s:mx?d/mx:0,v:mx}}
 const hd=(a,b)=>{const x=Math.abs(a-b)%360;return Math.min(x,360-x)};
 
-// colours are compared in CIE Lab, where distance matches how different colours look
+// colours are compared in CIE Lab, where distance matches how different colours look to the eye
 const lin=v=>{v/=255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4)};
 function lab(f){
   const r=lin(Math.min(1,f[0])*255),g=lin(Math.min(1,f[1])*255),b=lin(Math.min(1,f[2])*255);
   const t=v=>v>.008856?Math.cbrt(v):7.787*v+16/116;
   const x=t((.4124*r+.3576*g+.1805*b)/.95047),y=t(.2126*r+.7152*g+.0722*b),z=t((.0193*r+.1192*g+.9505*b)/1.08883);
   return[116*y-16,500*(x-y),200*(y-z)]}
-const dl=(a,b)=>Math.hypot(.6*(a[0]-b[0]),a[1]-b[1],a[2]-b[2]);   // brightness counts for less than hue
+const dl=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);   // colours are measured against the white paper, so brightness is meaningful
 const DEFL={};
-for(const c in DEF)DEFL[c]=(['black','grey','white','silver'].includes(c)?[1]:[1,.6]).map(k=>lab(DEF[c].map(v=>v*k)));
+for(const c in DEF)DEFL[c]=[lab(DEF[c])];
+DEFL.red.push(lab([.22,.10,.17]));DEFL.brown.push(lab([.2,.12,.09]));   // red and brown often photograph very dark
 function classify(f){
   const q=lab(f);let best='black',bd=1e9;
   const t=(c,g,w)=>{const d=dl(q,g)*w;if(d<bd){bd=d;best=c}};
@@ -187,29 +188,33 @@ function analyse(){
   const sg=(qx>=3&&qy>=3&&qx<w-3&&qy<h-3)?-1:1,pc=[[],[],[]];
   for(let i=0;i<n;i+=4)for(let k=-3;k<=3;k+=2){const p=at(i,sg*off+k);pc[0].push(img[p]);pc[1].push(img[p+1]);pc[2].push(img[p+2])}
   const paper=pc.map(med).map(v=>Math.max(v,30));
-  // body colour = most common vivid hue
-  const hv=col.map(c=>hsv(c[0],c[1],c[2])),vivid=hv.map(q=>q.s>=.3&&q.v>=.25),bins=new Array(36).fill(0);
-  hv.forEach((q,i)=>{if(vivid[i])bins[Math.floor(q.h/10)%36]++});
-  let pk=0,best=-1;
-  for(let b=0;b<36;b++){const s=bins[b]+bins[(b+1)%36]+bins[(b+35)%36];if(s>best){best=s;pk=b}}
-  if(best<n*.03)return mk({runs:[],bs:0,be:0,L,ux,uy,col,paper,none:true});
-  const ph=pk*10+5,like=hv.map((q,i)=>vivid[i]&&hd(q.h,ph)<=25);
-  // longest run of body-coloured columns (gaps allowed for bands)
-  const gm=Math.round(n*.06);let bs=-1,be=-1,sc=-1,ec=-1,cn=0,bc=0;
+  // smooth the colour profile a little, then compare colours in Lab (relative to the white paper)
+  const sw=Math.max(1,Math.round(n*.007));
+  const sm=col.map((c,i)=>{const w=col.slice(Math.max(0,i-sw),Math.min(n,i+sw+1));return[0,1,2].map(k=>med(w.map(v=>v[k])))});
+  const LB=sm.map(c=>lab(c.map((v,k)=>v/paper[k]))),hv=sm.map(c=>hsv(c[0],c[1],c[2]));
+  const none=()=>mk({runs:[],bs:0,be:0,L,ux,uy,col,paper,none:true});
+  // body colour = the most common vivid colour along the line
+  const vi=[];for(let i=0;i<n;i++)if(hv[i].s>=.25&&hv[i].v>=.25)vi.push(i);
+  if(vi.length<n*.05)return none();
+  let seed=vi[0],bn=-1;
+  for(let a=0;a<vi.length;a+=3){let c=0;for(let b=0;b<vi.length;b+=3)if(dl(LB[vi[a]],LB[vi[b]])<14)c++;if(c>bn){bn=c;seed=vi[a]}}
+  const like=LB.map(q=>dl(q,LB[seed])<18);
+  // the body = longest stretch of body-coloured columns (bands may interrupt it)
+  const gm=Math.round(n*.07);let bs=-1,be=-1,sc=-1,ec=-1,cn=0,bc=0;
   for(let i=0;i<n;i++)if(like[i]){
     if(sc<0||i-ec>gm){sc=i;cn=0}
     ec=i;cn++;if(cn>bc){bc=cn;bs=sc;be=ec}}
-  if(bc<n*.04)return mk({runs:[],bs:0,be:0,L,ux,uy,col,paper,none:true});
+  if(bc<n*.04)return none();
   const bodyCols=[];for(let i=bs;i<=be;i++)if(like[i])bodyCols.push(col[i]);
   const body=[0,1,2].map(k=>med(bodyCols.map(v=>v[k])));
-  // bands = stretches inside the body that are not body-coloured, or much darker
-  const bodyV=hsv(body[0],body[1],body[2]).v,len=be-bs,gap=Math.max(3,Math.round(len*.015));
+  // bands = stretches inside the body that are not body-coloured
+  const len=be-bs,gap=Math.max(2,Math.round(len*.012));
   let runs=[],r=null;
-  for(let i=bs;i<=be;i++)if(!like[i]||hv[i].v<bodyV*.55){
+  for(let i=bs;i<=be;i++)if(!like[i]){
     if(r&&i-r.b<=gap)r.b=i;else{r={a:i,b:i};runs.push(r)}}
   const minW=Math.max(3,Math.round(len*.018));
   runs=runs.filter(q=>q.b-q.a+1>=minW);
-  runs.forEach(q=>{q.str=0;for(let i=q.a;i<=q.b;i++)q.str+=dist(col[i],body)});
+  runs.forEach(q=>{q.str=0;for(let i=q.a;i<=q.b;i++)q.str+=dl(LB[i],LB[seed])});
   runs.slice().sort((p,q)=>q.str-p.str).forEach((q,i)=>q.keep=i<(want||5));
   return mk({runs,bs,be,L,ux,uy,col,paper,body})}
 
@@ -266,7 +271,7 @@ function render(bands){
       (res.alt?'Could also be '+fmt(res.alt.ohms)+' ±'+res.alt.tol+'% if read from the other end.':'')
   }else{
     $('result').textContent='?';
-    $('sub').textContent=res?res.err:'Found '+bands.length+' bands, expected '+(want||'4 or 5')+'. Check the outlines on the image.'}}
+    $('sub').textContent=res?res.err:'Found '+bands.length+(bands.length===1?' band':' bands')+', expected '+(want||'4 or 5')+'. Check the outlines on the image.'}}
 
 // outline what was found: green = body, orange = bands used (numbered), red dashed = ignored
 function draw(a,tmp){
@@ -297,14 +302,15 @@ function run(){
   const a=cur=analyse();draw(a);
   if(a.none){sig='';$('bands').innerHTML='';$('result').textContent='—';
     $('sub').textContent='No resistor found. Lay it on white paper along the dashed line, or tap Hold and then tap each band.';return}
-  const s=a.bands.map(b=>b.name).join();
-  if(s!==sig||photoMode){sig=s;render(a.bands)}}
+  const s=a.bands.length+':'+a.bands.map(b=>b.name).join();
+  if((photoMode||hold||s===pend)&&s!==sig){sig=s;render(a.bands)}
+  pend=s}
 
 function loop(t){
   if(live&&!photoMode&&!hold&&video.videoWidth){
     if(full.width!==video.videoWidth){full.width=video.videoWidth;full.height=video.videoHeight}
     fullc.drawImage(video,0,0);applyCrop();
-    if(t-last>200){last=t;run()}}
+    if(t-last>700){last=t;run()}}
   requestAnimationFrame(loop)}
 
 function showFrame(b){$('ov').style.pointerEvents=b?'auto':'none'}
@@ -496,7 +502,7 @@ function setWant(n){
   if((hold||photoMode)&&frame.width>300){sig='';run()}}
 document.querySelectorAll('#cnt button').forEach(b=>b.onclick=()=>setWant(+b.dataset.n));
 setWant(want);
-const VERSION='1.3';
+const VERSION='1.4';
 const LOGO='<svg viewBox="0 0 400 90" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></linearGradient></defs><rect y="43" width="400" height="4" fill="#aeb2b8"/><rect x="105" y="25" width="190" height="40" fill="#4aa3d8"/><rect x="72" y="17" width="58" height="56" rx="22" fill="#4aa3d8"/><rect x="270" y="17" width="58" height="56" rx="22" fill="#4aa3d8"/><rect x="96" y="17" width="9" height="56" fill="#c62828"/><rect x="122" y="17" width="9" height="56" fill="#c62828"/><rect x="148" y="25" width="9" height="40" fill="#1b1b1b"/><rect x="174" y="25" width="9" height="40" fill="#1b1b1b"/><rect x="266" y="25" width="9" height="40" fill="#6b3a1e"/><rect x="72" y="17" width="256" height="56" rx="22" fill="url(#lg)"/></svg>';
 $('hlogo').innerHTML=LOGO;$('slogo').innerHTML=LOGO.replace('id="lg"','id="lg2"').replace('url(#lg)','url(#lg2)');
 $('foot').innerHTML='<a href="howto.html">How to use</a> · Resistor Reader v'+VERSION;

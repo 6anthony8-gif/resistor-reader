@@ -30,18 +30,18 @@ video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 #mode{left:50%;top:10px;transform:translateX(-50%);padding:3px 10px;border-radius:999px;background:#000a;border:1px solid #ffb00066;color:var(--accent);font:700 11px ui-monospace,monospace;letter-spacing:.18em}
 .legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 4px 0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
 .legend i{display:inline-block;width:14px;height:0;border-top:2px solid;margin-right:6px;vertical-align:middle}
-.legend .a{border-color:var(--accent);border-top-style:dashed}.legend .b{border-color:var(--accent)}.legend .c{border-color:var(--red);border-top-style:dashed}.legend .d{border-color:#4cd964}
+.legend .a{border-color:var(--accent);border-top-style:dashed}.legend .b{border-color:var(--accent)}.legend .c{border-color:var(--red);border-top-style:dashed}.legend .d{border-color:#39e58c}
 .lcd{margin-top:6px;padding:12px 14px;border-radius:10px;background:linear-gradient(#150e00,#0b0800);border:1px solid #4a3408;box-shadow:inset 0 0 26px #000c}
-#result{font:700 46px/1.1 ui-monospace,Menlo,monospace;color:var(--accent);text-shadow:0 0 14px #ffb00066;margin:4px 0 2px;font-variant-numeric:tabular-nums}
-#sub{min-height:20px;font-size:13px;color:#b98a22}
-#bands{display:flex;gap:6px;margin:12px 0 10px}
+#result{font:700 46px/52px ui-monospace,Menlo,monospace;height:52px;white-space:nowrap;overflow:hidden;color:var(--accent);text-shadow:0 0 14px #ffb00066;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+#sub{height:36px;overflow:hidden;font-size:13px;line-height:18px;color:#b98a22;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#bands{display:flex;gap:6px;margin:12px 0 10px;height:54px}
 #bands select{flex:1;min-width:0;height:54px;padding:0 2px;border-radius:10px;border:1px solid #000a;font:700 11px system-ui;letter-spacing:.08em;text-transform:uppercase;text-align:center;text-align-last:center;appearance:none;-webkit-appearance:none}
 .ctl{display:flex;gap:10px;align-items:center}
 .seg{display:flex;flex:1;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .seg button{flex:1;height:44px;border:0;border-right:1px solid var(--line);background:var(--panel2);color:var(--muted);font:700 12px system-ui;letter-spacing:.1em;text-transform:uppercase}
 .seg button:last-child{border-right:0}
 .seg button.on{background:var(--accent);color:#1a1100}
-#note{min-height:20px;margin:10px 4px 0;font-size:13px;color:var(--accent)}
+#note{height:36px;overflow:hidden;line-height:18px;margin:10px 4px 0;font-size:13px;color:var(--accent);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .key{position:relative;display:flex;align-items:center;justify-content:center;height:58px;padding:0 6px;border-radius:12px;border:1px solid #3a4452;background:linear-gradient(#2b3440,#18202a);color:var(--text);font:700 13px/1 system-ui;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;white-space:nowrap;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent;box-shadow:inset 0 1px 0 #ffffff1a,0 3px 0 #06080b,0 5px 10px #0008}
 .key:active{transform:translateY(2px);box-shadow:inset 0 1px 0 #ffffff1a,0 1px 0 #06080b}
 .key.sm{height:48px;font-size:12px}
@@ -72,6 +72,7 @@ footer a{color:var(--accent)}
 #splash small+small{margin-top:14px}
 @keyframes rise{from{opacity:0;transform:translateY(10px) scale(.96)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){#splash svg{animation:none}#splash{transition:none}}
+.lcd{height:122px;overflow:hidden}
 </style>
 </head>
 <body>
@@ -149,11 +150,21 @@ function hsv(r,g,b){r/=255;g/=255;b/=255;const mx=Math.max(r,g,b),mn=Math.min(r,
   return{h,s:mx?d/mx:0,v:mx}}
 const hd=(a,b)=>{const x=Math.abs(a-b)%360;return Math.min(x,360-x)};
 
+// colours are compared in CIE Lab, where distance matches how different colours look
+const lin=v=>{v/=255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4)};
+function lab(f){
+  const r=lin(Math.min(1,f[0])*255),g=lin(Math.min(1,f[1])*255),b=lin(Math.min(1,f[2])*255);
+  const t=v=>v>.008856?Math.cbrt(v):7.787*v+16/116;
+  const x=t((.4124*r+.3576*g+.1805*b)/.95047),y=t(.2126*r+.7152*g+.0722*b),z=t((.0193*r+.1192*g+.9505*b)/1.08883);
+  return[116*y-16,500*(x-y),200*(y-z)]}
+const dl=(a,b)=>Math.hypot(.6*(a[0]-b[0]),a[1]-b[1],a[2]-b[2]);   // brightness counts for less than hue
+const DEFL={};
+for(const c in DEF)DEFL[c]=(['black','grey','white','silver'].includes(c)?[1]:[1,.6]).map(k=>lab(DEF[c].map(v=>v*k)));
 function classify(f){
-  let best='black',bd=1e9;
-  const t=(c,g,w)=>{const d=dist(f,g)*w;if(d<bd){bd=d;best=c}};
-  for(const c in DEF)t(c,DEF[c],1);
-  learned.forEach(l=>t(l.c,l.f,.5));
+  const q=lab(f);let best='black',bd=1e9;
+  const t=(c,g,w)=>{const d=dl(q,g)*w;if(d<bd){bd=d;best=c}};
+  for(const c in DEFL)DEFL[c].forEach(g=>t(c,g,1));
+  learned.forEach(l=>t(l.c,lab(l.f),.5));
   return best}
 
 // Find the resistor body and its bands along the middle line
@@ -261,20 +272,25 @@ function render(bands){
 function draw(a,tmp){
   const o=$('ov'),c=o.getContext('2d');
   o.width=frame.width;o.height=frame.height;
-  const s=Math.max(1,frame.width/640);
-  c.lineWidth=2*s;c.font='bold '+16*s+'px sans-serif';
-  if(tmp){c.fillStyle='#f2b84b';c.beginPath();c.arc(tmp.x,tmp.y,8*s,0,7);c.fill()}
+  const s=frame.width/(o.getBoundingClientRect().width||frame.width);   // canvas pixels per screen pixel
+  const hl=(col,w,dash,f)=>{c.setLineDash(dash);c.strokeStyle='rgba(0,0,0,.85)';c.lineWidth=w+4*s;f();c.strokeStyle=col;c.lineWidth=w;f()};
+  if(tmp){c.fillStyle='#ffb000';c.strokeStyle='#000';c.lineWidth=2*s;c.beginPath();c.arc(tmp.x,tmp.y,9*s,0,7);c.fill();c.stroke()}
   if(!a)return;
   c.save();c.translate(a.L.ax,a.L.ay);c.rotate(Math.atan2(a.uy,a.ux));
-  c.strokeStyle='#f2b84b';c.setLineDash([8*s,6*s]);c.beginPath();c.moveTo(0,0);c.lineTo(a.col.length,0);c.stroke();c.setLineDash([]);
+  const n=a.col.length;
+  hl('#ffb000',2.5*s,[10*s,7*s],()=>{c.beginPath();c.moveTo(0,0);c.lineTo(n,0);c.stroke()});
   if(!a.none){
-    c.strokeStyle='#4cd964';c.beginPath();c.moveTo(a.bs,-34*s);c.lineTo(a.be,-34*s);c.stroke();
+    hl('#39e58c',3*s,[],()=>{c.beginPath();c.moveTo(a.bs,-34*s);c.lineTo(a.be,-34*s);c.stroke()});
     let k=0;
     a.runs.forEach(r=>{
-      c.strokeStyle=c.fillStyle=r.keep?'#f2b84b':'#ff453a';
-      c.setLineDash(r.keep?[]:[4*s,4*s]);
-      c.strokeRect(r.a,-26*s,r.b-r.a+1,52*s);
-      if(r.keep)c.fillText(String(++k),r.a,46*s)})}
+      const wd=Math.max(r.b-r.a+1,7*s),x=(r.a+r.b+1)/2-wd/2;
+      if(r.keep){
+        c.fillStyle='rgba(255,176,0,.2)';c.fillRect(x,-28*s,wd,56*s);
+        hl('#ffb000',3*s,[],()=>c.strokeRect(x,-28*s,wd,56*s));
+        const cx=x+wd/2,cy=44*s;
+        c.fillStyle='#ffb000';c.strokeStyle='#000';c.lineWidth=2*s;c.beginPath();c.arc(cx,cy,11*s,0,7);c.fill();c.stroke();
+        c.fillStyle='#000';c.font='bold '+14*s+'px system-ui';c.textAlign='center';c.textBaseline='middle';c.fillText(String(++k),cx,cy+s)
+      }else hl('#ff4d3d',2.5*s,[6*s,5*s],()=>c.strokeRect(x,-28*s,wd,56*s))})}
   c.restore()}
 
 function run(){
@@ -298,7 +314,7 @@ $('hold').onclick=()=>{if(cropMode)return;if(photoMode){line=null;$('reset').dis
 
 $('light').onclick=async()=>{
   const caps=track&&track.getCapabilities?track.getCapabilities():{};
-  if(!caps.torch){$('note').textContent='This browser can’t switch the phone’s light on from a web page. Use a desk lamp instead.';return}
+  if(!caps.torch){$('note').textContent='The light isn’t available in this browser. Use a lamp instead.';return}
   try{
     await track.applyConstraints({advanced:[{torch:!lightOn}]});
     lightOn=!lightOn;$('light').classList.toggle('on',lightOn);$('note').textContent=''
@@ -480,13 +496,16 @@ function setWant(n){
   if((hold||photoMode)&&frame.width>300){sig='';run()}}
 document.querySelectorAll('#cnt button').forEach(b=>b.onclick=()=>setWant(+b.dataset.n));
 setWant(want);
-const VERSION='1.2';
+const VERSION='1.3';
 const LOGO='<svg viewBox="0 0 400 90" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></linearGradient></defs><rect y="43" width="400" height="4" fill="#aeb2b8"/><rect x="105" y="25" width="190" height="40" fill="#4aa3d8"/><rect x="72" y="17" width="58" height="56" rx="22" fill="#4aa3d8"/><rect x="270" y="17" width="58" height="56" rx="22" fill="#4aa3d8"/><rect x="96" y="17" width="9" height="56" fill="#c62828"/><rect x="122" y="17" width="9" height="56" fill="#c62828"/><rect x="148" y="25" width="9" height="40" fill="#1b1b1b"/><rect x="174" y="25" width="9" height="40" fill="#1b1b1b"/><rect x="266" y="25" width="9" height="40" fill="#6b3a1e"/><rect x="72" y="17" width="256" height="56" rx="22" fill="url(#lg)"/></svg>';
 $('hlogo').innerHTML=LOGO;$('slogo').innerHTML=LOGO.replace('id="lg"','id="lg2"').replace('url(#lg)','url(#lg2)');
 $('foot').innerHTML='<a href="howto.html">How to use</a> · Resistor Reader v'+VERSION;
 $('sver').textContent='Version '+VERSION;$('vchip').textContent='v'+VERSION;
 const closeSplash=()=>$('splash').classList.add('off');
 $('splash').onclick=closeSplash;setTimeout(closeSplash,2600);
+// shrink the number to fit the display instead of wrapping onto a second line
+function fitResult(){const r=$('result');let f=46;r.style.fontSize=f+'px';while(r.scrollWidth>r.clientWidth&&f>18){f-=2;r.style.fontSize=f+'px'}}
+new MutationObserver(fitResult).observe($('result'),{childList:true});
 // tools panel and its tabs
 $('toolsb').onclick=()=>{const o=$('tools').classList.toggle('open');$('toolsb').classList.toggle('on',o);if(o)$('tools').scrollIntoView({behavior:'smooth',block:'nearest'})};
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{

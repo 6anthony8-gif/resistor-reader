@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#14161a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>Resistor Reader: How to use</title>
 <style>
 :root{color-scheme:dark;--bg:#14161a;--panel:#1f2329;--panel2:#262c34;--line:#2f363f;--text:#e9ecef;--muted:#9aa3ad;--accent:#f2b84b}
@@ -40,7 +43,7 @@ footer{margin-top:36px;color:var(--muted);font-size:14px;text-align:center}
 <body>
 <main>
 <header><span id="logo"></span><div><h1>How to use Resistor Reader</h1><small>Version <span id="ver"></span> · <a href="./">Open the app</a></small></div></header>
-<p>Resistor Reader uses your phone’s camera to read the colour bands on a resistor and work out its value in ohms. Everything happens on your phone. You need internet to open the page, but not to read resistors once it is open.</p>
+<p>Resistor Reader uses your phone’s camera to read the colour bands on a resistor and work out its value in ohms. Everything happens on your phone. After you have opened it once with internet, it also works without it.</p>
 <nav>
 <a href="#start">Quick start</a><a href="#setup">Setting up</a><a href="#controls">Buttons</a><a href="#reading">Reading</a><a href="#fixing">Fixing mistakes</a><a href="#learning">Learning</a><a href="#camera">Camera settings</a><a href="#direction">Direction</a><a href="#install">Install</a><a href="#trouble">Troubleshooting</a><a href="#chart">Colour chart</a><a href="#limits">Limits</a>
 </nav>
@@ -135,13 +138,18 @@ footer{margin-top:36px;color:var(--muted);font-size:14px;text-align:center}
 </ul>
 <p>Sometimes both directions give a believable value. For example, a 220 Ω 1% resistor read backwards is 10 kΩ 2%. The app then shows its best guess and offers the other value as a button. If you see both, look at the real resistor. When it matters, check with a multimeter.</p>
 
-<h2 id="install">Putting it on your phone</h2>
+<h2 id="install">Installing it on your phone</h2>
+<h3>Android (Chrome)</h3>
 <ol>
-<li>Open the app’s web address in Chrome on your Android phone.</li>
-<li>Allow the camera when asked. The camera needs a secure (https) address, which is why a saved file on the phone often can’t use the live camera.</li>
-<li>To get an icon on your home screen, tap Chrome’s menu (the three dots) and choose <b>Add to Home screen</b>.</li>
+<li>Open the app’s web address in Chrome.</li>
+<li>Tap <b>Tools → Data → Install app</b>. If that button isn’t there, tap Chrome’s menu (three dots) and choose <b>Add to Home screen</b>, then <b>Install</b>.</li>
 </ol>
-<p>If you share the link, each person’s saved corrections and settings stay on their own phone.</p>
+<h3>iPhone (Safari)</h3>
+<ol>
+<li>Open the web address in Safari.</li>
+<li>Tap the Share button, then <b>Add to Home Screen</b>.</li>
+</ol>
+<p>Open the installed app once while you have internet. After that it opens without internet, and it picks up new versions when you’re online. If you share the link, each person’s learned colours stay on their own phone.</p>
 
 <h2 id="trouble">Troubleshooting</h2>
 <details><summary>The camera is blocked or the picture is black</summary><p>Tap the icon at the left of Chrome’s address bar, open Permissions, and allow Camera. Make sure you opened the https web address, not a saved file. Close other apps that might be using the camera. In the meantime, <kbd>Photo</kbd> still works.</p></details>
@@ -169,7 +177,7 @@ footer{margin-top:36px;color:var(--muted);font-size:14px;text-align:center}
 <footer>Resistor Reader v<span id="ver2"></span> · <a href="./">Open the app</a></footer>
 </main>
 <script>
-const VERSION='1.7';
+const VERSION='1.8';
 document.getElementById('ver').textContent=VERSION;document.getElementById('ver2').textContent=VERSION;
 document.getElementById('logo').innerHTML='<svg viewBox="0 0 400 90" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></linearGradient></defs><rect y="43" width="400" height="4" fill="#aeb2b8"/><rect x="105" y="25" width="190" height="40" fill="#4aa3d8"/><rect x="72" y="17" width="58" height="56" rx="22" fill="#4aa3d8"/><rect x="270" y="17" width="58" height="56" rx="22" fill="#4aa3d8"/><rect x="96" y="17" width="9" height="56" fill="#c62828"/><rect x="122" y="17" width="9" height="56" fill="#c62828"/><rect x="148" y="25" width="9" height="40" fill="#1b1b1b"/><rect x="174" y="25" width="9" height="40" fill="#1b1b1b"/><rect x="266" y="25" width="9" height="40" fill="#6b3a1e"/><rect x="72" y="17" width="256" height="56" rx="22" fill="url(#lg)"/></svg>';
 const ROWS=[['Black','#1b1b1b','0','×1','–'],['Brown','#6b3a1e','1','×10','±1%'],['Red','#c62828','2','×100','±2%'],['Orange','#ef7b1a','3','×1 k','–'],['Yellow','#f2d21b','4','×10 k','–'],['Green','#2e9e4f','5','×100 k','±0.5%'],['Blue','#2b5fc4','6','×1 M','±0.25%'],['Violet','#7b3fa8','7','×10 M','±0.1%'],['Grey','#8a8a8a','8','×100 M','±0.05%'],['White','#f2f2f2','9','×1 G','–'],['Gold','#c9a227','–','×0.1','±5%'],['Silver','#b9bcc2','–','×0.01','±10%']];

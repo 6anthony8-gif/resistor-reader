@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#14161a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>Resistor Reader</title>
 <style>
 :root{color-scheme:dark;--bg:#0a0d11;--panel:#12171e;--panel2:#1a212a;--line:#2b3440;--text:#e6ebf0;--muted:#7f8b99;--accent:#ffb000;--red:#ff4d3d}
@@ -45,6 +48,7 @@ video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .key{position:relative;display:flex;align-items:center;justify-content:center;height:58px;padding:0 6px;border-radius:12px;border:1px solid #3a4452;background:linear-gradient(#2b3440,#18202a);color:var(--text);font:700 13px/1 system-ui;letter-spacing:.12em;text-transform:uppercase;text-decoration:none;white-space:nowrap;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent;box-shadow:inset 0 1px 0 #ffffff1a,0 3px 0 #06080b,0 5px 10px #0008}
 .key:active{transform:translateY(2px);box-shadow:inset 0 1px 0 #ffffff1a,0 1px 0 #06080b}
 .key.sm{height:48px;font-size:12px}
+.key[hidden]{display:none}
 .key:disabled{opacity:.35;pointer-events:none}
 .led::after{content:"";position:absolute;top:7px;right:8px;width:7px;height:7px;border-radius:50%;background:#3a2c0c;box-shadow:inset 0 0 2px #000}
 .led.on::after{background:var(--accent);box-shadow:0 0 8px var(--accent)}
@@ -132,6 +136,7 @@ footer a{color:var(--accent)}
         <label class="key sm">Import<input id="imp" type="file" accept=".json,application/json"></label>
         <button class="key sm" id="clr">Clear all</button>
         <a class="key sm" href="howto.html">How to use</a>
+        <button class="key sm" id="inst" style="grid-column:1/-1" hidden>Install app</button>
       </div>
     </div>
   </section>
@@ -682,7 +687,7 @@ function setWant(n){
   if((hold||photoMode)&&frame.width>300){sig='';run()}}
 document.querySelectorAll('#cnt button').forEach(b=>b.onclick=()=>setWant(+b.dataset.n));
 setWant(want);
-const VERSION='1.7';
+const VERSION='1.8';
 const LOGO='<svg viewBox="0 0 400 90" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></linearGradient></defs><rect y="43" width="400" height="4" fill="#aeb2b8"/><rect x="105" y="25" width="190" height="40" fill="#4aa3d8"/><rect x="72" y="17" width="58" height="56" rx="22" fill="#4aa3d8"/><rect x="270" y="17" width="58" height="56" rx="22" fill="#4aa3d8"/><rect x="96" y="17" width="9" height="56" fill="#c62828"/><rect x="122" y="17" width="9" height="56" fill="#c62828"/><rect x="148" y="25" width="9" height="40" fill="#1b1b1b"/><rect x="174" y="25" width="9" height="40" fill="#1b1b1b"/><rect x="266" y="25" width="9" height="40" fill="#6b3a1e"/><rect x="72" y="17" width="256" height="56" rx="22" fill="url(#lg)"/></svg>';
 $('hlogo').innerHTML=LOGO;$('slogo').innerHTML=LOGO.replace('id="lg"','id="lg2"').replace('url(#lg)','url(#lg2)');
 $('foot').innerHTML='<a href="howto.html">How to use</a> · Resistor Reader v'+VERSION;
@@ -698,6 +703,12 @@ $('toolsb').onclick=()=>{const o=$('tools').classList.toggle('open');$('toolsb')
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('on',x===b));
   document.querySelectorAll('.pane').forEach(p=>p.hidden=p.id!=='pane-'+b.dataset.t)});
+// installable app: keep a copy for offline use, and offer an Install button where the browser allows it
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+let ask=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;$('inst').hidden=false});
+addEventListener('appinstalled',()=>{$('inst').hidden=true;$('note').textContent='Installed. Look for the Resistor icon with your other apps.'});
+$('inst').onclick=()=>{if(ask){ask.prompt();ask=null;$('inst').hidden=true}};
 start();
 </script>
 </body>

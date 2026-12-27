@@ -50,7 +50,7 @@ footer{margin-top:36px;color:var(--muted);font-size:14px;text-align:center}
 <li>Open the app and tap <b>Allow</b> when it asks to use the camera.</li>
 <li>Lay the resistor on plain white paper. Any angle is fine.</li>
 <li>Hold the phone steady for a couple of seconds while it combines several looks.</li>
-<li>Check the label beside the reading: <b>SURE</b>, <b>CHECK IT</b> or <b>NOT SURE</b>.</li>
+<li>Check the confidence percentage beside the reading.</li>
 <li>Tap the correct value under the reading. That confirms it and teaches the app those colours.</li>
 </ol>
 
@@ -87,9 +87,10 @@ footer{margin-top:36px;color:var(--muted);font-size:14px;text-align:center}
 <ul>
 <li><b>Camera picture:</b> a green line marks the resistor body, and small orange ticks mark the bands.</li>
 <li><b>Close-up strip:</b> the resistor straightened out. Numbered orange dots are bands in use, and a red × is a stripe it ignored.</li>
-<li><b>SURE:</b> no other value comes close.</li>
-<li><b>CHECK IT:</b> probably right, but another value is possible. The app tells you which band it is unsure about.</li>
-<li><b>NOT SURE:</b> treat it as a guess. Improve the light, or correct the colours.</li>
+<li><b>Green, 85% or more:</b> no other value comes close.</li>
+<li><b>Orange, 55 to 84%:</b> probably right, but another value is possible. The app tells you which band it is unsure about.</li>
+<li><b>Red, under 55%:</b> treat it as a guess. Improve the light, or correct the colours.</li>
+<li>The percentage is an estimate, not a measurement. Everyday values such as 1 kΩ get a small head start over rarer ones such as 1.1 kΩ.</li>
 </ul>
 <div class="card"><b>Worked example.</b> A five-band resistor with bands red, red, black, black, brown reads: 2, 2, 0 for the digits, ×1 for the multiplier, and brown for ±1% tolerance. That makes <b>220 Ω ±1%</b>. A four-band resistor has two digits, then the multiplier, then the tolerance.</div>
 
@@ -168,7 +169,7 @@ footer{margin-top:36px;color:var(--muted);font-size:14px;text-align:center}
 <footer>Resistor Reader v<span id="ver2"></span> · <a href="./">Open the app</a></footer>
 </main>
 <script>
-const VERSION='1.6';
+const VERSION='1.7';
 document.getElementById('ver').textContent=VERSION;document.getElementById('ver2').textContent=VERSION;
 document.getElementById('logo').innerHTML='<svg viewBox="0 0 400 90" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></linearGradient></defs><rect y="43" width="400" height="4" fill="#aeb2b8"/><rect x="105" y="25" width="190" height="40" fill="#4aa3d8"/><rect x="72" y="17" width="58" height="56" rx="22" fill="#4aa3d8"/><rect x="270" y="17" width="58" height="56" rx="22" fill="#4aa3d8"/><rect x="96" y="17" width="9" height="56" fill="#c62828"/><rect x="122" y="17" width="9" height="56" fill="#c62828"/><rect x="148" y="25" width="9" height="40" fill="#1b1b1b"/><rect x="174" y="25" width="9" height="40" fill="#1b1b1b"/><rect x="266" y="25" width="9" height="40" fill="#6b3a1e"/><rect x="72" y="17" width="256" height="56" rx="22" fill="url(#lg)"/></svg>';
 const ROWS=[['Black','#1b1b1b','0','×1','–'],['Brown','#6b3a1e','1','×10','±1%'],['Red','#c62828','2','×100','±2%'],['Orange','#ef7b1a','3','×1 k','–'],['Yellow','#f2d21b','4','×10 k','–'],['Green','#2e9e4f','5','×100 k','±0.5%'],['Blue','#2b5fc4','6','×1 M','±0.25%'],['Violet','#7b3fa8','7','×10 M','±0.1%'],['Grey','#8a8a8a','8','×100 M','±0.05%'],['White','#f2f2f2','9','×1 G','–'],['Gold','#c9a227','–','×0.1','±5%'],['Silver','#b9bcc2','–','×0.01','±10%']];

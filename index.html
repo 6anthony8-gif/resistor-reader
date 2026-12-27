@@ -83,6 +83,7 @@ footer a{color:var(--accent)}
 #result.dim{opacity:.6}
 #alts{display:flex;gap:8px;height:44px;margin-top:10px}
 #alts .key{flex:1;min-width:0;height:44px;font-size:12px;letter-spacing:.02em;text-transform:none;overflow:hidden}
+#alts small{display:block;margin-top:3px;font-size:10px;font-weight:600;opacity:.75;text-align:center}
 #alts .ok{background:linear-gradient(#1f6b45,#12472d);border-color:#2d8f5e}
 .form{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px;margin-bottom:10px}
 .form input,.form select{height:48px;min-width:0;width:100%;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font:700 16px system-ui;padding:0 10px}
@@ -185,10 +186,10 @@ for(const c in DEF)DEFL[c]=[lab(DEF[c])];
 [[.22,.10,.17],[.36,.12,.22],[.46,.11,.21]].forEach(f=>DEFL.red.push(lab(f)));
 [[.2,.12,.09],[.18,.16,.2],[.25,.17,.2]].forEach(f=>DEFL.brown.push(lab(f)));
 [[.05,.09,.16],[.11,.11,.115]].forEach(f=>DEFL.black.push(lab(f)));
-function costs(f){
+function costs(f,raw){
   const q=lab(f),o={};
   for(const c in DEFL)o[c]=Math.min(...DEFL[c].map(g=>dl(q,g)));
-  learned.forEach(l=>{o[l.c]=Math.min(o[l.c],Math.max(0,dl(q,lab(l.f))-6))});
+  if(!raw)learned.forEach(l=>{o[l.c]=Math.min(o[l.c],Math.max(0,dl(q,lab(l.f))-6))});
   return o}
 function classify(f){const o=costs(f);return COLORS.reduce((a,b)=>o[b]<o[a]?b:a)}
 
@@ -202,9 +203,9 @@ function survey(){
   const img=sctx.getImageData(0,0,w,h).data,N=w*h,cand=[];
   // white paper: the brighter half of the least colourful part of the picture
   for(let i=0;i<N;i+=5){const p=i*4,r=img[p],g=img[p+1],b=img[p+2],mx=Math.max(r,g,b);
-    if(mx>40&&(mx-Math.min(r,g,b))/mx<.3)cand.push([r,g,b,mx])}
+    if(mx>40&&(mx-Math.min(r,g,b))/mx<.42)cand.push([r,g,b,mx])}
   cand.sort((p,q)=>q[3]-p[3]);
-  const top=cand.slice(0,Math.ceil(cand.length*.5));
+  const top=cand.slice(0,Math.ceil(cand.length*.4));
   const paper=cand.length>20?[0,1,2].map(c=>Math.max(30,med(top.map(v=>v[c])))):[235,235,235];
   let m=new Uint8Array(N);
   for(let i=0;i<N;i++){const q=lab([img[i*4]/paper[0],img[i*4+1]/paper[1],img[i*4+2]/paper[2]]);m[i]=Math.hypot(q[1],q[2])>13&&q[0]>12?1:0}
@@ -301,42 +302,59 @@ function reading(b){
   let man=0;dig.forEach(v=>man=man*10+v);
   return{ohms:+(man*mult).toPrecision(6),tol,m3:dn===2?man*10:man}}
 
-// how unusual a value is: everyday values cost nothing, precision values a little, odd ones a lot
-const E24=new Set([...STD].slice(0,24));
+// how unusual a value is: the 12 everyday values cost nothing, less common ones a little, odd ones a lot
+const E24=new Set([...STD].slice(0,24)),E12=new Set([100,120,150,180,220,270,330,390,470,560,680,820]);
 const TOLP4={gold:0,silver:8,brown:16,red:14},TOLP5={brown:0,red:14,green:14,blue:16,violet:18,gold:18,silver:24,grey:22};
+// the whole picture can be too vivid, dull, dark or washed out; try undoing each and see which makes the bands fit best
+const LOOKS=[];
+for(const g of[.75,1,1.3])for(const v of[.7,1,1.45])for(const u of[0,.09])LOOKS.push({g,v,u,p:(g!==1?5:0)+(v!==1?5:0)+(u?4:0)});
+function relook(f,k){
+  let q=f.map(x=>Math.pow(Math.max(0,(Math.min(1.05,x)-k.u)/(1-k.u)),k.g));
+  const y=.3*q[0]+.6*q[1]+.1*q[2];return q.map(x=>Math.max(0,Math.min(1,y+(x-y)*k.v)))}
+const PS=4,PU=100;   // turn "how much better than the next answer" into a percentage; tuned on simulated resistors
 function decode(bands){
   const n=bands.length;
   if(n<4||n>5||(want&&n!==want))return null;
-  const opt=bands.map((b,i)=>{
-    if(b.fix)return[[b.name,0]];
-    const o=costs(b.f),l=COLORS.map(c=>[c,o[c]]).sort((p,q)=>p[1]-q[1]);
-    return l.filter((e,j)=>j<5||((i===0||i===n-1)&&(e[0]==='gold'||e[0]==='silver')))});
-  const xs=bands.map(b=>b.x),gl=xs[1]-xs[0],gr=xs[n-1]-xs[n-2],found=new Map(),pick=[];
-  const go=(i,cost)=>{
-    if(i<n){for(const o of opt[i]){pick[i]=o[0];go(i+1,cost+o[1])}return}
-    for(const rev of[false,true]){
-      const nm=rev?pick.slice().reverse():pick,r=reading(nm);if(!r)continue;
-      const near=rev?gr:gl,far=rev?gl:gr;
-      const t=cost+(E24.has(r.m3)?0:STD.has(r.m3)&&n===5?7:30)+((n===4?TOLP4:TOLP5)[nm[n-1]]??22)+(far>near*1.25?0:near>far*1.25?10:4);
-      const key=r.ohms+'|'+r.tol,old=found.get(key);
-      if(!old||t<old.t)found.set(key,{t,ohms:r.ohms,tol:r.tol,rev,names:pick.slice()})}};
-  go(0,0);
+  const xs=bands.map(b=>b.x),gl=xs[1]-xs[0],gr=xs[n-1]-xs[n-2],found=new Map(),pick=[],memo=new Map();
+  const value=(names,rev)=>{
+    const id=names.join()+rev;let v=memo.get(id);if(v!==undefined)return v;
+    const nm=rev?names.slice().reverse():names,r=reading(nm);v=null;
+    if(r){const near=rev?gr:gl,far=rev?gl:gr,mu=nm[n-2];
+      v={...r,p:(E12.has(r.m3)?0:E24.has(r.m3)?6:STD.has(r.m3)&&n===5?10:30)+((n===4?TOLP4:TOLP5)[nm[n-1]]??22)
+        +(mu==='gold'?10:mu==='silver'?16:r.ohms>1e7?10:0)+(far>near*1.25?0:near>far*1.25?10:4)}}
+    memo.set(id,v);return v};
+  for(const k of LOOKS){
+    const opt=bands.map((b,i)=>{
+      if(b.fix)return[[b.name,0]];
+      const o=costs(k.p?relook(b.f,k):b.f,!!k.p),l=COLORS.map(c=>[c,o[c]]).sort((p,q)=>p[1]-q[1]);
+      return l.filter((e,j)=>j<3||((i===0||i===n-1)&&(e[0]==='gold'||e[0]==='silver'||e[0]==='brown')))});
+    const go=(i,cost)=>{
+      if(i<n){for(const o of opt[i]){pick[i]=o[0];go(i+1,cost+o[1])}return}
+      for(const rev of[false,true]){
+        const r=value(pick,rev);if(!r)continue;
+        const t=cost+r.p,key=r.ohms+'|'+r.tol,old=found.get(key);
+        if(!old||t<old.t)found.set(key,{t,ohms:r.ohms,tol:r.tol,rev,names:pick.slice()})}};
+    go(0,k.p&&learned.length>3?k.p+4:k.p)}   // once taught, lean towards the colours it was taught
   const all=[...found.values()].sort((a,b)=>a.t-b.t);
   if(!all.length)return{err:'Those colours don’t make a valid resistor code. Tap a band to correct it.'};
-  const top=all[0],next=all.find(q=>q.ohms!==top.ohms),gap=next?next.t-top.t:99;
-  // the best answer that uses the same colours from the other end is always worth offering
-  const back=all.find(q=>q.rev!==top.rev&&q.ohms!==top.ohms&&q.names.join()===top.names.join()&&q.t-top.t<24);
-  top.alts=all.filter(q=>q.ohms!==top.ohms&&q.t-top.t<12).slice(0,2);
-  if(back&&!top.alts.includes(back))top.alts=[...top.alts.slice(0,1),back];
-  const worst=Math.max(...bands.map((b,i)=>b.fix?0:costs(b.f)[top.names[i]]));
-  top.conf=gap>=11&&worst<22?'sure':gap>=5&&worst<34?'check':'unsure';
+  const top=all[0],seen=new Map();
+  // the same ohms with another tolerance is not a rival answer
+  for(const q of all)if(!seen.has(q.ohms))seen.set(q.ohms,q);
+  const riv=[...seen.values()],w=q=>Math.exp(-(q.t-top.t)/PS),sum=riv.reduce((a,q)=>a+w(q),0)+Math.exp(-(PU-top.t)/PS);
+  riv.forEach(q=>q.pct=Math.max(1,Math.min(99,Math.round(100*w(q)/sum))));
+  top.gap=riv.map(q=>+q.t.toFixed(1)).slice(0,8);
+  top.alts=riv.slice(1).filter(q=>q.pct>=5).slice(0,2);
+  const back=riv.find(q=>q.rev!==top.rev&&q.names.join()===top.names.join()&&q.t-top.t<24);
+  if(back&&back!==top&&!top.alts.includes(back))top.alts=[...top.alts.slice(0,1),back];
+  top.conf=top.pct>=85?'sure':top.pct>=55?'check':'unsure';
   return top}
 
 const fmt=o=>{const u=o>=1e6?[1e6,' MΩ']:o>=1e3?[1e3,' kΩ']:[1,' Ω'];return +(o/u[0]).toPrecision(3)+u[1]};
 const lum=c=>.3*c[0]+.6*c[1]+.1*c[2];
 
+const same=(a,b)=>a.names.join()===b.names.join();
 const show=o=>fmt(o.ohms)+' ±'+o.tol+'%';
-const CONF={sure:'SURE',check:'CHECK IT',unsure:'NOT SURE'};
+const CONF={unsure:'NO READING'};
 let shown=null;
 function setConf(c,t){$('conf').className=c||'';$('conf').textContent=t||CONF[c]||'READY';$('result').classList.toggle('dim',c==='unsure')}
 // remember a set of colours together, so one Undo removes them all
@@ -361,7 +379,7 @@ function render(bands,forced){
     box.appendChild(s)});
   if(res&&res.ohms!==undefined){
     $('result').textContent=show(res);
-    setConf(res.conf,forced?'CONFIRMED':'');
+    setConf(res.conf,forced?'CONFIRMED':res.pct+'% CONFIDENT');
     let msg=res.rev?'Read from the right end.':'Read from the left end.';
     if(res.conf!=='sure'){
       const o=res.alts.find(q=>q.rev===res.rev),i=o?o.names.findIndex((c,j)=>c!==res.names[j]):-1;
@@ -370,7 +388,7 @@ function render(bands,forced){
     if(!forced){
       [res,...res.alts].forEach((o,i)=>{
         const b=document.createElement('button');b.className='key'+(i?'':' ok');
-        b.textContent=(i?'':'✓ ')+show(o);b.onclick=()=>accept(o);al.append(b)})}
+        b.innerHTML='<span>'+(i?'':'✓ ')+show(o)+'<small>'+o.pct+'%</small></span>';b.onclick=()=>accept(o);al.append(b)})}
   }else{
     $('result').textContent='?';setConf('unsure');
     $('sub').textContent=res?res.err:'Found '+bands.length+(bands.length===1?' band':' bands')+', expected '+(want||'4 or 5')+'. Tap Hold to fix it.'}}
@@ -427,7 +445,7 @@ function run(){
   if(still){sig='';render(a.bands);return}
   const v=combine(a);if(!v)return;
   if(v.looks<NEED){if(!sig){setConf('','READING…')}return}
-  const r=decode(v.bands),s=v.bands.length+':'+(r&&r.names?show(r)+r.names+r.conf+r.alts.map(show):'?');
+  const r=decode(v.bands),s=v.bands.length+':'+(r&&r.names?show(r)+r.names+r.conf+Math.round(r.pct/10)+r.alts.map(show):'?');
   if(s!==sig){sig=s;render(v.bands)}}
 
 function loop(t){
@@ -664,7 +682,7 @@ function setWant(n){
   if((hold||photoMode)&&frame.width>300){sig='';run()}}
 document.querySelectorAll('#cnt button').forEach(b=>b.onclick=()=>setWant(+b.dataset.n));
 setWant(want);
-const VERSION='1.6';
+const VERSION='1.7';
 const LOGO='<svg viewBox="0 0 400 90" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></linearGradient></defs><rect y="43" width="400" height="4" fill="#aeb2b8"/><rect x="105" y="25" width="190" height="40" fill="#4aa3d8"/><rect x="72" y="17" width="58" height="56" rx="22" fill="#4aa3d8"/><rect x="270" y="17" width="58" height="56" rx="22" fill="#4aa3d8"/><rect x="96" y="17" width="9" height="56" fill="#c62828"/><rect x="122" y="17" width="9" height="56" fill="#c62828"/><rect x="148" y="25" width="9" height="40" fill="#1b1b1b"/><rect x="174" y="25" width="9" height="40" fill="#1b1b1b"/><rect x="266" y="25" width="9" height="40" fill="#6b3a1e"/><rect x="72" y="17" width="256" height="56" rx="22" fill="url(#lg)"/></svg>';
 $('hlogo').innerHTML=LOGO;$('slogo').innerHTML=LOGO.replace('id="lg"','id="lg2"').replace('url(#lg)','url(#lg2)');
 $('foot').innerHTML='<a href="howto.html">How to use</a> · Resistor Reader v'+VERSION;

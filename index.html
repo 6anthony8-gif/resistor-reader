@@ -73,6 +73,20 @@ footer a{color:var(--accent)}
 @keyframes rise{from{opacity:0;transform:translateY(10px) scale(.96)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){#splash svg{animation:none}#splash{transition:none}}
 .lcd{height:122px;overflow:hidden}
+#wrap{margin-bottom:0}
+#zoom{display:block;width:100%;height:84px;border-radius:10px;background:#05070a;border:1px solid var(--line);margin-bottom:10px;touch-action:manipulation}
+.head{display:flex;align-items:center;justify-content:space-between;min-height:22px}
+#conf{padding:3px 9px;border-radius:999px;border:1px solid var(--line);font:700 11px ui-monospace,monospace;letter-spacing:.1em;color:var(--muted)}
+#conf.sure{color:#062414;background:#39e58c;border-color:#39e58c}
+#conf.check{color:#1a1100;background:var(--accent);border-color:var(--accent)}
+#conf.unsure{color:#fff;background:#b3261a;border-color:#b3261a}
+#result.dim{opacity:.6}
+#alts{display:flex;gap:8px;height:44px;margin-top:10px}
+#alts .key{flex:1;min-width:0;height:44px;font-size:12px;letter-spacing:.02em;text-transform:none;overflow:hidden}
+#alts .ok{background:linear-gradient(#1f6b45,#12472d);border-color:#2d8f5e}
+.form{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:10px;margin-bottom:10px}
+.form input,.form select{height:48px;min-width:0;width:100%;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font:700 16px system-ui;padding:0 10px}
+@media (max-height:760px){header{padding-top:8px;padding-bottom:8px}#zoom{height:72px}.panel{padding:10px}.lcd{height:106px;padding:8px 12px}#result{height:46px;line-height:46px;margin:0}#bands{margin:8px 0}#bands,#bands select{height:44px}#alts{margin-top:8px}}
 </style>
 </head>
 <body>
@@ -86,10 +100,11 @@ footer a{color:var(--accent)}
   <span id="mode">LIVE</span>
 </div>
 <main>
-  <div class="legend"><span><i class="a"></i>Reading line</span><span><i class="b"></i>Band used</span><span><i class="c"></i>Ignored</span><span><i class="d"></i>Body</span></div>
   <section class="panel">
-    <div class="lbl">Reading</div>
-    <div class="lcd"><div id="result">—</div><div id="sub">Lay the resistor on white paper along the dashed line.</div></div>
+    <canvas id="zoom"></canvas>
+    <div class="head"><span class="lbl">Reading</span><span id="conf">READY</span></div>
+    <div class="lcd"><div id="result">—</div><div id="sub">Lay the resistor on white paper, any way round.</div></div>
+    <div id="alts"></div>
     <div id="bands"></div>
     <div class="ctl">
       <button class="key sm" id="undo" style="width:104px;flex:none">Undo</button>
@@ -98,11 +113,16 @@ footer a{color:var(--accent)}
   </section>
   <div id="note">Starting camera…</div>
   <section class="panel" id="tools">
-    <div class="seg" id="tabs"><button class="on" data-t="frame">Frame</button><button data-t="camera">Camera</button><button data-t="data">Data</button></div>
+    <div class="seg" id="tabs"><button class="on" data-t="frame">Frame</button><button data-t="teach">Teach</button><button data-t="camera">Camera</button><button data-t="data">Data</button></div>
     <div class="pane" id="pane-frame"><div class="grid2">
       <button class="key sm" id="lineb">Line</button><button class="key sm" id="reset" disabled>Reset line</button>
       <button class="key sm" id="cropb">Crop</button><button class="key sm" id="cropr" disabled>Reset crop</button>
     </div></div>
+    <div class="pane" id="pane-teach" hidden>
+      <p class="tip">Scan a resistor you already know, type its value, then tap Teach. The app learns every band at once. Three or four different resistors make a big difference.</p>
+      <div class="form"><input id="tval" type="text" inputmode="decimal" placeholder="Value" aria-label="Value"><select id="tunit" aria-label="Unit"><option value="1">Ω</option><option value="1000">kΩ</option><option value="1000000">MΩ</option></select><select id="ttol" aria-label="Tolerance"><option value="1">±1%</option><option value="2">±2%</option><option value="5">±5%</option><option value="10">±10%</option><option value="0.5">±0.5%</option><option value="0.25">±0.25%</option><option value="0.1">±0.1%</option></select></div>
+      <button class="key sm" id="teach" style="width:100%">Teach</button>
+    </div>
     <div class="pane" id="pane-camera" hidden><div class="lbl">Resolution</div><div class="seg" id="resseg" style="margin:6px 0"><button data-r="1080">1080p</button><button data-r="4k">4K</button></div><p class="tip" id="camres"></p><div id="camctl">Waiting for camera…</div></div>
     <div class="pane" id="pane-data" hidden>
       <p id="lcount" class="tip"></p>
@@ -125,7 +145,7 @@ footer a{color:var(--accent)}
 
 <script>
 const $=id=>document.getElementById(id);
-const video=$('video'),frame=$('frame'),fctx=frame.getContext('2d',{willReadFrequently:true});
+const video=$('video'),frame=$('frame'),fctx=frame.getContext('2d');
 let track=null,live=false,photoMode=false,hold=false,lightOn=false,last=0,sig='';
 let want=0;try{want=+localStorage.getItem('rr_want')||0}catch(e){}
 let res='4k';try{res=localStorage.getItem('rr_res')||'4k'}catch(e){}
@@ -161,77 +181,104 @@ function lab(f){
 const dl=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);   // colours are measured against the white paper, so brightness is meaningful
 const DEFL={};
 for(const c in DEF)DEFL[c]=[lab(DEF[c])];
-DEFL.red.push(lab([.22,.10,.17]));DEFL.brown.push(lab([.2,.12,.09]));   // red and brown often photograph very dark
-function classify(f){
-  const q=lab(f);let best='black',bd=1e9;
-  const t=(c,g,w)=>{const d=dl(q,g)*w;if(d<bd){bd=d;best=c}};
-  for(const c in DEFL)DEFL[c].forEach(g=>t(c,g,1));
-  learned.forEach(l=>t(l.c,lab(l.f),.5));
-  return best}
+// darker versions measured from real photos of a glossy blue resistor
+[[.22,.10,.17],[.36,.12,.22],[.46,.11,.21]].forEach(f=>DEFL.red.push(lab(f)));
+[[.2,.12,.09],[.18,.16,.2],[.25,.17,.2]].forEach(f=>DEFL.brown.push(lab(f)));
+[[.05,.09,.16],[.11,.11,.115]].forEach(f=>DEFL.black.push(lab(f)));
+function costs(f){
+  const q=lab(f),o={};
+  for(const c in DEFL)o[c]=Math.min(...DEFL[c].map(g=>dl(q,g)));
+  learned.forEach(l=>{o[l.c]=Math.min(o[l.c],Math.max(0,dl(q,lab(l.f))-6))});
+  return o}
+function classify(f){const o=costs(f);return COLORS.reduce((a,b)=>o[b]<o[a]?b:a)}
 
-// Find the resistor body and its bands along the middle line
-function analyse(R,second){
-  const w=frame.width,h=frame.height;R=R||Math.max(6,Math.min(60,Math.round(h*.08)));
-  const L=line||{ax:w*.05,ay:h/2,bx:w*.95,by:h/2};
-  const n=Math.round(Math.hypot(L.bx-L.ax,L.by-L.ay)),ux=(L.bx-L.ax)/n,uy=(L.by-L.ay)/n;
-  const img=fctx.getImageData(0,0,w,h).data;
-  // pixel at i along the line and k across it (nearest pixel)
-  const at=(i,k)=>{
-    const x=Math.min(w-1,Math.max(0,Math.round(L.ax+ux*i-uy*k))),y=Math.min(h-1,Math.max(0,Math.round(L.ay+uy*i+ux*k)));
-    return(y*w+x)*4};
-  const col=[];
+// ---- find the resistor: the longest colourful blob in the picture, at any angle
+const small=document.createElement('canvas'),sctx=small.getContext('2d',{willReadFrequently:true});
+const strip=document.createElement('canvas'),tctx=strip.getContext('2d',{willReadFrequently:true});
+let axis=null;
+function survey(){
+  const k=Math.min(1,360/Math.max(frame.width,frame.height)),w=small.width=Math.max(8,Math.round(frame.width*k)),h=small.height=Math.max(8,Math.round(frame.height*k));
+  sctx.imageSmoothingQuality='high';sctx.drawImage(frame,0,0,w,h);
+  const img=sctx.getImageData(0,0,w,h).data,N=w*h,cand=[];
+  // white paper: the brighter half of the least colourful part of the picture
+  for(let i=0;i<N;i+=5){const p=i*4,r=img[p],g=img[p+1],b=img[p+2],mx=Math.max(r,g,b);
+    if(mx>40&&(mx-Math.min(r,g,b))/mx<.3)cand.push([r,g,b,mx])}
+  cand.sort((p,q)=>q[3]-p[3]);
+  const top=cand.slice(0,Math.ceil(cand.length*.5));
+  const paper=cand.length>20?[0,1,2].map(c=>Math.max(30,med(top.map(v=>v[c])))):[235,235,235];
+  let m=new Uint8Array(N);
+  for(let i=0;i<N;i++){const q=lab([img[i*4]/paper[0],img[i*4+1]/paper[1],img[i*4+2]/paper[2]]);m[i]=Math.hypot(q[1],q[2])>13&&q[0]>12?1:0}
+  // close the gaps that dark bands leave: grow, then shrink
+  const pass=(a,v,r)=>{for(let t=0;t<r;t++){const b=a.slice();
+    for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;if(a[i]!==v&&(a[i-1]===v||a[i+1]===v||a[i-w]===v||a[i+w]===v))b[i]=v}a=b}return a};
+  m=pass(pass(m,1,4),0,4);
+  const seen=new Uint8Array(N);let best=null;
+  for(let s0=0;s0<N;s0++){if(!m[s0]||seen[s0])continue;
+    const st=[s0],px=[];seen[s0]=1;let edge=0;
+    while(st.length){const i=st.pop(),x=i%w,y=(i/w)|0;px.push(i);if(x<2||y<2||x>w-3||y>h-3)edge++;
+      if(x>0&&m[i-1]&&!seen[i-1]){seen[i-1]=1;st.push(i-1)}if(x<w-1&&m[i+1]&&!seen[i+1]){seen[i+1]=1;st.push(i+1)}
+      if(y>0&&m[i-w]&&!seen[i-w]){seen[i-w]=1;st.push(i-w)}if(y<h-1&&m[i+w]&&!seen[i+w]){seen[i+w]=1;st.push(i+w)}}
+    const A=px.length;if(A<60||A>N*.6)continue;
+    let mx=0,my=0;px.forEach(i=>{mx+=i%w;my+=(i/w)|0});mx/=A;my/=A;
+    let a=0,b=0,c=0;px.forEach(i=>{const x=i%w-mx,y=((i/w)|0)-my;a+=x*x;b+=x*y;c+=y*y});
+    const D=Math.sqrt((a-c)*(a-c)+4*b*b),el=Math.sqrt((a+c+D)/Math.max(1e-6,a+c-D));
+    if(el<1.5)continue;
+    const score=A*Math.min(el,3)*(edge>6?.4:1);
+    if(!best||score>best.score)best={score,px,mx,my,th:.5*Math.atan2(2*b,a-c)}}
+  if(!best)return{paper};
+  let ux=Math.cos(best.th),uy=Math.sin(best.th);
+  // keep reading in the same direction from one frame to the next
+  if(axis?ux*axis[0]+uy*axis[1]<0:(ux<-.02||(Math.abs(ux)<=.02&&uy<0))){ux=-ux;uy=-uy}
+  axis=[ux,uy];
+  const T=best.px.map(i=>(i%w-best.mx)*ux+(((i/w)|0)-best.my)*uy).sort((p,q)=>p-q);
+  const t0=T[Math.floor(T.length*.005)],t1=T[Math.floor(T.length*.995)],len=t1-t0,mid=(t0+t1)/2;
+  const V=[];best.px.forEach(i=>{const x=i%w-best.mx,y=((i/w)|0)-best.my,t=x*ux+y*uy;if(Math.abs(t-mid)<len*.2)V.push(y*ux-x*uy)});
+  const off=med(V),thick=V.length/(len*.4);
+  const cx=best.mx+ux*mid-uy*off+.5,cy=best.my+uy*mid+ux*off+.5,hl=len*.6;
+  return{paper,thick:thick/k,L:{ax:(cx-ux*hl)/k,ay:(cy-uy*hl)/k,bx:(cx+ux*hl)/k,by:(cy+uy*hl)/k}}}
+
+// Straighten the resistor into a flat strip, then find its body and bands
+function analyse(){
+  const w=frame.width,h=frame.height,sv=survey(),paper=sv.paper;
+  const L=line||sv.L||{ax:w*.05,ay:h/2,bx:w*.95,by:h/2};
+  const len=Math.hypot(L.bx-L.ax,L.by-L.ay),ux=(L.bx-L.ax)/len,uy=(L.by-L.ay)/len;
+  const n=Math.round(Math.max(300,Math.min(1200,len))),sc=n/len;
+  const T=sv.thick&&sv.thick<len*.6?sv.thick:len*.16;
+  const H=Math.max(16,Math.round(T*1.7*sc));
+  strip.width=n;strip.height=H;tctx.imageSmoothingQuality='high';
+  tctx.setTransform(sc*ux,-sc*uy,sc*uy,sc*ux,-sc*(ux*L.ax+uy*L.ay),H/2-sc*(ux*L.ay-uy*L.ax));
+  tctx.drawImage(frame,0,0);tctx.setTransform(1,0,0,1,0,0);
+  const img=tctx.getImageData(0,0,n,H).data,R=Math.max(3,Math.round(T*.3*sc)),mid=H>>1,st=Math.max(1,Math.floor(R/16)),col=[];
   for(let i=0;i<n;i++){
     const c=[[],[],[]];
-    for(let k=-R;k<=R;k++){const p=at(i,k);c[0].push(img[p]);c[1].push(img[p+1]);c[2].push(img[p+2])}
+    for(let y=Math.max(0,mid-R);y<=Math.min(H-1,mid+R);y+=st){const p=(y*n+i)*4;c[0].push(img[p]);c[1].push(img[p+1]);c[2].push(img[p+2])}
     col.push(c.map(med))}
-  // white paper reference: the brightest, least colourful part of the picture (so a thick resistor can't be mistaken for paper)
-  const gs=Math.max(4,Math.round(Math.min(w,h)/60)),cand=[];
-  for(let y=0;y<h;y+=gs)for(let x=0;x<w;x+=gs){
-    const p=(y*w+x)*4,r=img[p],g=img[p+1],b=img[p+2],mx=Math.max(r,g,b);
-    if(mx>40&&(mx-Math.min(r,g,b))/mx<.18)cand.push([r,g,b,mx])}
-  cand.sort((p,q)=>q[3]-p[3]);
-  const top=cand.slice(0,Math.max(1,Math.ceil(cand.length*.5)));
-  const paper=cand.length>10?[0,1,2].map(k=>Math.max(30,med(top.map(v=>v[k])))):[235,235,235];
-  // smooth the colour profile a little, then compare colours in Lab (relative to the white paper)
-  const sw=Math.max(1,Math.round(n*.007));
-  const sm=col.map((c,i)=>{const w=col.slice(Math.max(0,i-sw),Math.min(n,i+sw+1));return[0,1,2].map(k=>med(w.map(v=>v[k])))});
-  const LB=sm.map(c=>lab(c.map((v,k)=>v/paper[k]))),hv=sm.map(c=>hsv(c[0],c[1],c[2]));
-  const none=()=>mk({runs:[],bs:0,be:0,L,ux,uy,col,paper,none:true});
-  // body colour = the most common vivid colour along the line
-  const vi=[];for(let i=0;i<n;i++)if(hv[i].s>=.25&&hv[i].v>=.25)vi.push(i);
+  const base={L,ux,uy,sc,T,col,paper,auto:!line&&!!sv.L};
+  // smooth a little, then compare colours in Lab (relative to the white paper)
+  const sw=Math.max(1,Math.round(n*.004));
+  const sm=col.map((c,i)=>{const q=col.slice(Math.max(0,i-sw),Math.min(n,i+sw+1));return[0,1,2].map(k=>med(q.map(v=>v[k])))});
+  const LB=sm.map(c=>lab(c.map((v,k)=>v/paper[k]))),none=()=>mk({...base,runs:[],bs:0,be:0,none:true});
+  // body colour = the most common colourful shade along the strip
+  const vi=[];for(let i=0;i<n;i++)if(Math.hypot(LB[i][1],LB[i][2])>12&&LB[i][0]>15)vi.push(i);
   if(vi.length<n*.05)return none();
   let seed=vi[0],bn=-1;
   for(let a=0;a<vi.length;a+=3){let c=0;for(let b=0;b<vi.length;b+=3)if(dl(LB[vi[a]],LB[vi[b]])<14)c++;if(c>bn){bn=c;seed=vi[a]}}
   const d=LB.map(q=>dl(q,LB[seed])),like=d.map(v=>v<18);
-  // the body = longest stretch of body-coloured columns (bands may interrupt it)
-  const gm=Math.round(n*.07);let bs=-1,be=-1,sc=-1,ec=-1,cn=0,bc=0;
+  const gm=Math.round(n*.09);let bs=-1,be=-1,s0=-1,ec=-1,cn=0,bc=0;
   for(let i=0;i<n;i++)if(like[i]){
-    if(sc<0||i-ec>gm){sc=i;cn=0}
-    ec=i;cn++;if(cn>bc){bc=cn;bs=sc;be=ec}}
+    if(s0<0||i-ec>gm){s0=i;cn=0}
+    ec=i;cn++;if(cn>bc){bc=cn;bs=s0;be=ec}}
   if(bc<n*.04)return none();
   const bodyCols=[];for(let i=bs;i<=be;i++)if(like[i])bodyCols.push(col[i]);
   const body=[0,1,2].map(k=>med(bodyCols.map(v=>v[k])));
-  // measure how thick the body is, then re-read using only the middle 60% of it (no edge shading, no glare streak)
-  if(!second){
-    const im=(bs+be)>>1,P=lab([1,1,1]);
-    const ext=dir=>{let last=0,gap=0;
-      for(let st=1;st<=Math.round(h/2);st++){
-        const p=at(im,dir*st);
-        if(dl(lab([img[p]/paper[0],img[p+1]/paper[1],img[p+2]/paper[2]]),P)>12){last=st;gap=0}
-        else if(++gap>Math.max(6,h*.02))break}
-      return last};
-    const half=Math.min(ext(1),ext(-1)),R2=Math.round(half*.6);
-    if(half>=6&&R2>=3&&Math.abs(R2-R)>R*.25)return analyse(R2,true)}
-  // bands = stretches inside the body that are not body-coloured
-  const len=be-bs,gap=Math.max(2,Math.round(len*.012));
+  const bl=be-bs,gap=Math.max(1,Math.round(bl*.008)),minW=Math.max(3,Math.round(bl*.015));
   let runs=[],r=null;
   for(let i=bs;i<=be;i++)if(!like[i]){
     if(r&&i-r.b<=gap)r.b=i;else{r={a:i,b:i};runs.push(r)}}
-  const minW=Math.max(3,Math.round(len*.018));
   runs=runs.filter(q=>q.b-q.a+1>=minW);
   runs.forEach(q=>{q.str=0;for(let i=q.a;i<=q.b;i++)q.str+=d[i]});
   runs.slice().sort((p,q)=>q.str-p.str).forEach((q,i)=>q.keep=i<(want||5));
-  return mk({runs,bs,be,L,ux,uy,col,paper,body,d})}
+  return mk({...base,runs,bs,be,body,d})}
 
 // build the band list from whichever stripes are switched on
 function mk(a){
@@ -248,49 +295,99 @@ function mk(a){
 // Turn colour names (in reading order) into a value
 function reading(b){
   const dn=b.length-2,dig=b.slice(0,dn).map(c=>COLORS.indexOf(c));
-  if(dig.some(v=>v<0||v>9))return null;
+  if(dig[0]===0||dig.some(v=>v<0||v>9))return null;
   const mult=MULT[b[dn]],tol=TOL[b[dn+1]];
   if(mult===undefined||tol===undefined)return null;
   let man=0;dig.forEach(v=>man=man*10+v);
-  const m3=dn===2?man*10:man;
-  let score=(STD.has(m3)?3:0)+(PRI[b[dn+1]]||0);
-  if(dig[0]===0)score-=3;
-  return{ohms:man*mult,tol,score}}
+  return{ohms:+(man*mult).toPrecision(6),tol,m3:dn===2?man*10:man}}
 
+// how unusual a value is: everyday values cost nothing, precision values a little, odd ones a lot
+const E24=new Set([...STD].slice(0,24));
+const TOLP4={gold:0,silver:8,brown:16,red:14},TOLP5={brown:0,red:14,green:14,blue:16,violet:18,gold:18,silver:24,grey:22};
 function decode(bands){
-  const names=bands.map(b=>b.name),n=names.length;
+  const n=bands.length;
   if(n<4||n>5||(want&&n!==want))return null;
-  const xs=bands.map(b=>b.x),gl=xs[1]-xs[0],gr=xs[n-1]-xs[n-2];
-  const f=reading(names),rv=reading(names.slice().reverse());
-  if(f)f.score+=gr>gl*1.25?1.5:gl>gr*1.25?-1.5:0;
-  if(rv){rv.rev=true;rv.score+=gl>gr*1.25?1.5:gr>gl*1.25?-1.5:0}
-  const ok=[f,rv].filter(Boolean).sort((a,b)=>b.score-a.score);
-  if(!ok.length)return{err:'Those colours don’t make a valid resistor code. Tap a band to correct it.'};
-  const top=ok[0];
-  if(ok[1]&&top.score-ok[1].score<1.5&&ok[1].ohms!==top.ohms)top.alt=ok[1];
+  const opt=bands.map((b,i)=>{
+    if(b.fix)return[[b.name,0]];
+    const o=costs(b.f),l=COLORS.map(c=>[c,o[c]]).sort((p,q)=>p[1]-q[1]);
+    return l.filter((e,j)=>j<5||((i===0||i===n-1)&&(e[0]==='gold'||e[0]==='silver')))});
+  const xs=bands.map(b=>b.x),gl=xs[1]-xs[0],gr=xs[n-1]-xs[n-2],found=new Map(),pick=[];
+  const go=(i,cost)=>{
+    if(i<n){for(const o of opt[i]){pick[i]=o[0];go(i+1,cost+o[1])}return}
+    for(const rev of[false,true]){
+      const nm=rev?pick.slice().reverse():pick,r=reading(nm);if(!r)continue;
+      const near=rev?gr:gl,far=rev?gl:gr;
+      const t=cost+(E24.has(r.m3)?0:STD.has(r.m3)&&n===5?7:30)+((n===4?TOLP4:TOLP5)[nm[n-1]]??22)+(far>near*1.25?0:near>far*1.25?10:4);
+      const key=r.ohms+'|'+r.tol,old=found.get(key);
+      if(!old||t<old.t)found.set(key,{t,ohms:r.ohms,tol:r.tol,rev,names:pick.slice()})}};
+  go(0,0);
+  const all=[...found.values()].sort((a,b)=>a.t-b.t);
+  if(!all.length)return{err:'Those colours don’t make a valid resistor code. Tap a band to correct it.'};
+  const top=all[0],next=all.find(q=>q.ohms!==top.ohms),gap=next?next.t-top.t:99;
+  // the best answer that uses the same colours from the other end is always worth offering
+  const back=all.find(q=>q.rev!==top.rev&&q.ohms!==top.ohms&&q.names.join()===top.names.join()&&q.t-top.t<24);
+  top.alts=all.filter(q=>q.ohms!==top.ohms&&q.t-top.t<12).slice(0,2);
+  if(back&&!top.alts.includes(back))top.alts=[...top.alts.slice(0,1),back];
+  const worst=Math.max(...bands.map((b,i)=>b.fix?0:costs(b.f)[top.names[i]]));
+  top.conf=gap>=11&&worst<22?'sure':gap>=5&&worst<34?'check':'unsure';
   return top}
 
 const fmt=o=>{const u=o>=1e6?[1e6,' MΩ']:o>=1e3?[1e3,' kΩ']:[1,' Ω'];return +(o/u[0]).toPrecision(3)+u[1]};
 const lum=c=>.3*c[0]+.6*c[1]+.1*c[2];
 
-function render(bands){
-  const res=decode(bands),box=$('bands');
-  box.innerHTML='';
+const show=o=>fmt(o.ohms)+' ±'+o.tol+'%';
+const CONF={sure:'SURE',check:'CHECK IT',unsure:'NOT SURE'};
+let shown=null;
+function setConf(c,t){$('conf').className=c||'';$('conf').textContent=t||CONF[c]||'READY';$('result').classList.toggle('dim',c==='unsure')}
+// remember a set of colours together, so one Undo removes them all
+function learn(list){const g=Date.now();list.forEach(([c,f])=>learned.push({c,f,g}));learned=learned.slice(-200);save();calInfo()}
+function accept(o,msg){
+  setHold(true);
+  learn(shown.map((b,i)=>[o.names[i],b.f]));
+  shown.forEach((b,i)=>{b.name=o.names[i];b.fix=true});
+  render(shown,o);$('note').textContent=msg||'Learned '+shown.length+' colours from this '+fmt(o.ohms)+' resistor.'}
+function render(bands,forced){
+  const res=forced?{...forced,alts:[],conf:'sure'}:decode(bands),box=$('bands'),al=$('alts');
+  shown=bands;
+  if(res&&res.names)bands.forEach((b,i)=>b.name=res.names[i]);
+  box.innerHTML='';al.innerHTML='';
   bands.forEach(b=>{
     const s=document.createElement('select');
     s.style.background='rgb('+b.rgb.join(',')+')';
     s.style.color=lum(b.rgb)>110?'#000':'#fff';
     COLORS.forEach(c=>{const o=new Option(c,c);if(c===b.name)o.selected=true;s.add(o)});
-    s.onfocus=()=>setHold(true);
-    s.onchange=()=>{b.name=s.value;learned.push({c:s.value,f:b.f});save();calInfo();render(bands)};
+    s.onfocus=()=>{hold||setHold(true)};
+    s.onchange=()=>{b.name=s.value;b.fix=true;learn([[s.value,b.f]]);render(bands)};
     box.appendChild(s)});
   if(res&&res.ohms!==undefined){
-    $('result').textContent=fmt(res.ohms)+' ±'+res.tol+'%';
-    $('sub').textContent=(res.rev?'Read from the right end. ':'Read from the left end. ')+
-      (res.alt?'Could also be '+fmt(res.alt.ohms)+' ±'+res.alt.tol+'% if read from the other end.':'')
+    $('result').textContent=show(res);
+    setConf(res.conf,forced?'CONFIRMED':'');
+    let msg=res.rev?'Read from the right end.':'Read from the left end.';
+    if(res.conf!=='sure'){
+      const o=res.alts.find(q=>q.rev===res.rev),i=o?o.names.findIndex((c,j)=>c!==res.names[j]):-1;
+      msg=i>=0?'Is band '+(i+1)+' '+res.names[i]+' or '+o.names[i]+'? Tap the right value.':res.alts.length?'Tap the right value below.':'Check the colours below.'}
+    $('sub').textContent=msg;
+    if(!forced){
+      [res,...res.alts].forEach((o,i)=>{
+        const b=document.createElement('button');b.className='key'+(i?'':' ok');
+        b.textContent=(i?'':'✓ ')+show(o);b.onclick=()=>accept(o);al.append(b)})}
   }else{
-    $('result').textContent='?';
-    $('sub').textContent=res?res.err:'Found '+bands.length+(bands.length===1?' band':' bands')+', expected '+(want||'4 or 5')+'. Check the outlines on the image.'}}
+    $('result').textContent='?';setConf('unsure');
+    $('sub').textContent=res?res.err:'Found '+bands.length+(bands.length===1?' band':' bands')+', expected '+(want||'4 or 5')+'. Tap Hold to fix it.'}}
+
+// straightened close-up, with the markers underneath so they never cover the bands
+function drawZoom(a){
+  const z=$('zoom'),r=z.getBoundingClientRect(),q=Math.min(3,devicePixelRatio||1),W=z.width=Math.round(r.width*q),H=z.height=Math.round(r.height*q),c=z.getContext('2d');
+  if(!a||!strip.width)return;
+  const foot=24*q,h=H-foot,n=a.col.length,k=W/n,src=Math.min(strip.height,h/k);
+  c.imageSmoothingQuality='high';
+  c.drawImage(strip,0,(strip.height-src)/2,n,src,0,(h-src*k)/2,W,src*k);
+  let j=0;c.textAlign='center';c.textBaseline='middle';c.font='bold '+11*q+'px system-ui';
+  a.runs.forEach(e=>{
+    const x=((e.a+e.b+1)/2)*k,y=h+foot/2;
+    c.fillStyle=e.keep?'#ffb000':'#5a2320';c.fillRect(e.a*k,h,(e.b-e.a+1)*k,3*q);
+    c.beginPath();c.arc(x,y+q,8.5*q,0,7);c.fill();
+    c.fillStyle=e.keep?'#000':'#ffb4ab';c.fillText(e.keep?String(++j):'×',x,y+1.5*q)})}
 
 // outline what was found: green = body, orange = bands used (numbered), red dashed = ignored
 function draw(a,tmp){
@@ -301,46 +398,57 @@ function draw(a,tmp){
   if(tmp){c.fillStyle='#ffb000';c.strokeStyle='#000';c.lineWidth=2*s;c.beginPath();c.arc(tmp.x,tmp.y,9*s,0,7);c.fill();c.stroke()}
   if(!a)return;
   c.save();c.translate(a.L.ax,a.L.ay);c.rotate(Math.atan2(a.uy,a.ux));
-  const n=a.col.length;
-  hl('#ffb000',2.5*s,[10*s,7*s],()=>{c.beginPath();c.moveTo(0,0);c.lineTo(n,0);c.stroke()});
-  if(!a.none){
-    hl('#39e58c',3*s,[],()=>{c.beginPath();c.moveTo(a.bs,-34*s);c.lineTo(a.be,-34*s);c.stroke()});
-    let k=0;
-    a.runs.forEach(r=>{
-      const wd=Math.max(r.b-r.a+1,7*s),x=(r.a+r.b+1)/2-wd/2;
-      if(r.keep){
-        c.fillStyle='rgba(255,176,0,.2)';c.fillRect(x,-28*s,wd,56*s);
-        hl('#ffb000',3*s,[],()=>c.strokeRect(x,-28*s,wd,56*s));
-        if(r.rgb){c.fillStyle='rgb('+r.rgb.join(',')+')';c.beginPath();c.arc(r.cx,0,8*s,0,7);c.fill();hl('#fff',2*s,[],()=>{c.beginPath();c.arc(r.cx,0,8*s,0,7);c.stroke()})}
-        const cx=x+wd/2,cy=44*s;
-        c.fillStyle='#ffb000';c.strokeStyle='#000';c.lineWidth=2*s;c.beginPath();c.arc(cx,cy,11*s,0,7);c.fill();c.stroke();
-        c.fillStyle='#000';c.font='bold '+14*s+'px system-ui';c.textAlign='center';c.textBaseline='middle';c.fillText(String(++k),cx,cy+s)
-      }else hl('#ff4d3d',2.5*s,[6*s,5*s],()=>c.strokeRect(x,-28*s,wd,56*s))})}
+  const n=a.col.length/a.sc,b0=a.none?0:a.bs/a.sc,b1=a.none?0:a.be/a.sc,y=a.T*.62+4*s;
+  if(a.none)hl('#ffb000',2.5*s,[10*s,7*s],()=>{c.beginPath();c.moveTo(0,0);c.lineTo(n,0);c.stroke()});
+  else{
+    hl('#39e58c',2.5*s,[],()=>{c.beginPath();c.moveTo(b0,-y);c.lineTo(b1,-y);c.stroke()});
+    a.runs.forEach(r=>hl(r.keep?'#ffb000':'#ff4d3d',3*s,[],()=>{const x=(r.a+r.b+1)/2/a.sc;c.beginPath();c.moveTo(x,y);c.lineTo(x,y+10*s);c.stroke()}))}
   c.restore()}
 
+// live view: combine the last few looks, so one bad frame can't change the answer
+let hist=[],miss=0;const NEED=3,KEEP=8;
+function combine(a){
+  const n=a.bands.length,span=a.be-a.bs||1,e=a.bands.map(b=>({q:lab(b.f),f:b.f,rgb:b.rgb,x:(b.x-a.bs)/span}));
+  const same=hist.filter(h=>h.length===n);
+  if(same.length){const l=same[same.length-1],df=n?e.reduce((t,b,i)=>t+dl(b.q,l[i].q),0)/n:0;
+    if(df>22){if(++miss>1){hist=[];miss=0}else return null}else miss=0}
+  hist.push(e);if(hist.length>KEEP)hist.shift();
+  const cnt={};hist.forEach(h=>cnt[h.length]=(cnt[h.length]||0)+1);
+  const m=+Object.keys(cnt).sort((p,q)=>cnt[q]-cnt[p])[0],use=hist.filter(h=>h.length===m);
+  const mv=(i,k)=>[0,1,2].map(j=>med(use.map(h=>h[i][k][j])));
+  return{looks:use.length,bands:use[0].map((_,i)=>({f:mv(i,'f'),rgb:mv(i,'rgb'),x:med(use.map(h=>h[i].x))}))}}
+
 function run(){
-  const a=cur=analyse();draw(a);
-  if(a.none){sig='';$('bands').innerHTML='';$('result').textContent='—';
-    $('sub').textContent='No resistor found. Lay it on white paper along the dashed line, or tap Hold and then tap each band.';return}
-  const s=a.bands.length+':'+a.bands.map(b=>b.name).join();
-  if((photoMode||hold||s===pend)&&s!==sig){sig=s;render(a.bands)}
-  pend=s}
+  const a=cur=analyse(),still=photoMode||hold;draw(a);drawZoom(a);
+  if(a.none){
+    if(!still&&hist.length&&++miss<3)return;
+    hist=[];miss=0;sig='';shown=null;axis=null;$('bands').innerHTML='';$('alts').innerHTML='';$('result').textContent='—';setConf('','LOOKING');
+    $('sub').textContent='No resistor found. Lay it on plain white paper, or tap Hold and then tap each band.';return}
+  if(still){sig='';render(a.bands);return}
+  const v=combine(a);if(!v)return;
+  if(v.looks<NEED){if(!sig){setConf('','READING…')}return}
+  const r=decode(v.bands),s=v.bands.length+':'+(r&&r.names?show(r)+r.names+r.conf+r.alts.map(show):'?');
+  if(s!==sig){sig=s;render(v.bands)}}
 
 function loop(t){
   if(live&&!photoMode&&!hold&&video.videoWidth){
     const vw=video.videoWidth,vh=video.videoHeight,sx=Math.round(crop.x*vw),sy=Math.round(crop.y*vh);
     const sw=Math.max(8,Math.min(vw-sx,Math.round(crop.w*vw))),sh=Math.max(8,Math.min(vh-sy,Math.round(crop.h*vh)));
-    if(frame.width!==sw||frame.height!==sh){frame.width=sw;frame.height=sh}
+    if(frame.width!==sw||frame.height!==sh){frame.width=sw;frame.height=sh;fit()}
     fctx.drawImage(video,sx,sy,sw,sh,0,0,sw,sh);
-    if(t-last>700){last=t;run()}}
+    if(t-last>450){run();last=performance.now()}}
   requestAnimationFrame(loop)}
+
+// keep the picture short enough that the answer always stays on screen
+function fit(){const k=cropMode?.55:.34;$('wrap').style.width=Math.min(document.documentElement.clientWidth-24,616,Math.max(140,innerHeight*k*frame.width/frame.height))+'px'}
+addEventListener('resize',()=>{if(frame.width>300)fit()});
 
 // keep a full-size copy of the current camera frame (used when holding or cropping)
 function snap(){full.width=video.videoWidth;full.height=video.videoHeight;fullc.drawImage(video,0,0);applyCrop()}
 function showFrame(b){$('ov').style.pointerEvents=b?'auto':'none'}
 function setHold(v){if(v&&!hold&&live&&!photoMode&&video.videoWidth)snap();hold=v;$('hold').textContent=v?'Resume':'Hold';$('hold').classList.toggle('on',v);$('mode').textContent=photoMode?'PHOTO':v?'HELD':'LIVE';showFrame(v||photoMode);
   $('note').textContent=v?HINT:''}
-$('hold').onclick=()=>{if(cropMode)return;if(photoMode){line=null;$('reset').disabled=true;if(liveCrop){crop=liveCrop;liveCrop=null;cropUi()}}photoMode=false;setHold(!hold)};
+$('hold').onclick=()=>{if(cropMode)return;if(photoMode){line=null;$('reset').disabled=true;if(liveCrop){crop=liveCrop;liveCrop=null;cropUi()}}photoMode=false;hist=[];sig='';axis=null;setHold(!hold);if(hold)run()};
 
 $('light').onclick=async()=>{
   const caps=track&&track.getCapabilities?track.getCapabilities():{};
@@ -354,13 +462,17 @@ $('photo').onchange=e=>{
   const f=e.target.files[0];if(!f)return;
   const im=new Image();
   im.onload=()=>{
-    const k=Math.min(1,1280/im.width);
+    const k=Math.min(1,3600/Math.max(im.width,im.height));
     full.width=Math.round(im.width*k);full.height=Math.round(im.height*k);
     fullc.drawImage(im,0,0,full.width,full.height);
     if(!photoMode)liveCrop={...crop};
     crop={x:0,y:0,w:1,h:1};cropMode=false;$('cropb').textContent='Crop';cropUi();
     photoMode=true;applyCrop();
-    line=null;$('reset').disabled=true;setHold(true);sig='';run();URL.revokeObjectURL(im.src)};
+    line=null;axis=null;$('reset').disabled=true;setHold(true);sig='';
+    const z=survey();
+    if(z.L){const P=z.thick*1.3,W=full.width,H=full.height,x=Math.max(0,Math.min(z.L.ax,z.L.bx)-P),y=Math.max(0,Math.min(z.L.ay,z.L.by)-P);
+      crop={x:x/W,y:y/H,w:(Math.min(W,Math.max(z.L.ax,z.L.bx)+P)-x)/W,h:(Math.min(H,Math.max(z.L.ay,z.L.by)+P)-y)/H};applyCrop();cropUi()}
+    fit();run();URL.revokeObjectURL(im.src);e.target.value=''};
   im.src=URL.createObjectURL(f)};
 
 async function start(){
@@ -369,10 +481,10 @@ async function start(){
     const stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:res==='4k'?3840:1920},height:{ideal:res==='4k'?2160:1080}},audio:false});
     video.srcObject=stream;track=stream.getVideoTracks()[0];live=true;{const st=track.getSettings?track.getSettings():{};$('camres').textContent='Camera is sending '+st.width+' × '+st.height+'. Changing resolution reloads the page.'}$('note').textContent='';
     if(Object.keys(camSet).length)track.applyConstraints({advanced:[camSet]}).catch(()=>{});
-    setTimeout(camPanel,500);
+    setTimeout(camPanel,500);setTimeout(()=>{const q=track.getCapabilities?track.getCapabilities():{};$('light').disabled=!q.torch},800);
     requestAnimationFrame(loop)
   }catch(e){$('note').textContent='Camera blocked ('+e.name+'). Allow camera access, or use Photo.'}}
-const HINT='Tap a box to switch it off or on. Tap empty space to add a band.';
+const HINT='On the close-up: tap a number to remove that band, or tap a missed band to add it.';
 // on a held image: tap a box to toggle it, or tap empty space to add a band there
 $('ov').onclick=e=>{
   if(cropMode||!cur||!(hold||photoMode))return;
@@ -382,9 +494,15 @@ $('ov').onclick=e=>{
     sig='';
     if(Math.hypot(fx-tmp.x,fy-tmp.y)>40){line={ax:tmp.x,ay:tmp.y,bx:fx,by:fy};$('reset').disabled=false;run()}
     lineMode=false;tmp=null;$('note').textContent=HINT;return}
-  const t=(fx-cur.L.ax)*cur.ux+(fy-cur.L.ay)*cur.uy,n=cur.col.length;
-  if(t<0||t>=n)return;
-  const tol=Math.round(frame.width/100),hit=cur.runs.find(q=>t>=q.a-tol&&t<=q.b+tol);
+  tapAt(((fx-cur.L.ax)*cur.ux+(fy-cur.L.ay)*cur.uy)*cur.sc)};
+$('zoom').onclick=e=>{
+  if(!cur||cropMode)return;
+  const r=$('zoom').getBoundingClientRect(),t=(e.clientX-r.left)/r.width*cur.col.length;
+  if(!(hold||photoMode)){$('note').textContent='Tap Hold first, then tap a band to fix it.';return}
+  tapAt(t)};
+function tapAt(t){
+  const n=cur.col.length;if(t<0||t>=n)return;
+  const tol=Math.round(n/80),hit=cur.runs.find(q=>t>=q.a-tol&&t<=q.b+tol);
   if(hit)hit.keep=!hit.keep;
   else{
     const ws=cur.runs.filter(q=>q.keep).map(q=>q.b-q.a+1);
@@ -400,14 +518,14 @@ $('ov').onclick=e=>{
     if(d[pk]<40||b-a<2){a=Math.round(t-w/2);b=Math.round(t+w/2)}
     cur.runs.push({a:Math.max(0,a),b:Math.min(n-1,b),keep:true});
     cur.runs.sort((p,q)=>p.a-q.a)}
-  cur.none=false;mk(cur);draw(cur);sig='';render(cur.bands)};
+  cur.none=false;mk(cur);draw(cur);drawZoom(cur);sig='';render(cur.bands)}
 
 // draw the reading line yourself: tap one end of the resistor, then the other
 $('lineb').onclick=()=>{if(cropMode)return;setHold(true);lineMode=true;tmp=null;$('note').textContent='Tap one end of the resistor, then the other end.'};
 $('reset').onclick=()=>{line=null;$('reset').disabled=true;sig='';if(hold||photoMode)run()};
 
 // calibration: corrections save automatically; export/import for backup or sharing
-function calInfo(){$('lcount').textContent=learned.length+' colour corrections are saved on this phone. They are kept automatically.';$('undo').disabled=!learned.length}
+function calInfo(){$('lcount').textContent=learned.length+' colour samples are saved on this phone. They are kept automatically.';$('undo').disabled=!learned.length}
 $('exp').onclick=()=>{const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([JSON.stringify({learned})],{type:'application/json'}));
   a.download='resistor-calibration.json';a.click()};
@@ -417,15 +535,34 @@ $('imp').onchange=e=>{const f=e.target.files[0];if(!f)return;
     learned=learned.concat(d.learned.filter(l=>COLORS.includes(l.c)&&Array.isArray(l.f)&&l.f.length===3)).slice(-200);
     save();calInfo();$('note').textContent='Calibration imported.'
   }catch(err){$('note').textContent='That isn’t a calibration file.'}})};
-$('clr').onclick=()=>{if(confirm('Clear ALL saved colour corrections? This can’t be undone.')){learned=[];save();calInfo()}};
+$('clr').onclick=()=>{if(confirm('Clear EVERYTHING the app has learned? This can’t be undone.')){learned=[];save();calInfo()}};
 calInfo();
 
 // undo the most recent colour correction
 $('undo').onclick=()=>{
   if(!learned.length)return;
-  learned.pop();save();calInfo();
-  if(cur&&cur.bands){cur.bands.forEach(b=>b.name=classify(b.f));sig='';render(cur.bands)}
-  $('note').textContent='Last colour correction removed.'};
+  const g=learned[learned.length-1].g;learned.pop();
+  if(g)while(learned.length&&learned[learned.length-1].g===g)learned.pop();
+  save();calInfo();
+  if(shown){shown.forEach(b=>b.fix=false);sig='';render(shown)}
+  $('note').textContent='The last thing it learned was removed.'};
+
+// teach: you give the value, the app works out which colours it just saw
+function coloursFor(ohms,tol,n){
+  const d=n-2;let e=Math.floor(Math.log10(ohms)+1e-9)-(d-1),m=Math.round(ohms/Math.pow(10,e));
+  if(m>=Math.pow(10,d)){m/=10;e++}
+  if(Math.abs(m*Math.pow(10,e)/ohms-1)>1e-6)return null;
+  const mu=COLORS.find(c=>Math.abs(Math.log10(MULT[c])-e)<1e-6),to=COLORS.find(c=>TOL[c]===tol);
+  return mu&&to?[...String(m)].map(x=>COLORS[+x]).concat(mu,to):null}
+$('teach').onclick=()=>{
+  const say=t=>$('note').textContent=t,v=parseFloat($('tval').value.replace(',','.'))*+$('tunit').value,tol=+$('ttol').value;
+  if(!(v>0))return say('Type the resistor’s value first, such as 220.');
+  if(!shown||shown.length<4||shown.length>5)return say('It needs to see all 4 or 5 bands first. Tap Hold and fix the bands, then try again.');
+  const c=coloursFor(v,tol,shown.length);
+  if(!c)return say('A '+shown.length+'-band resistor can’t show that value. Check the number.');
+  const o=shown.map(b=>costs(b.f)),r=c.slice().reverse(),sum=q=>q.reduce((t,k,i)=>t+o[i][k],0),n=shown.length;
+  const gl=shown[1].x-shown[0].x,gr=shown[n-1].x-shown[n-2].x,rev=sum(r)+(gr>gl*1.25?10:0)<sum(c)+(gl>gr*1.25?10:0);
+  accept({ohms:v,tol,rev,names:rev?r:c});$('tval').value='';$('tval').blur()};
 
 // crop window: drag the box on the full image; only that part is then shown and read
 const pt=e=>{const r=$('ov').getBoundingClientRect();return{x:(e.clientX-r.left)/r.width*frame.width,y:(e.clientY-r.top)/r.height*frame.height}};
@@ -434,7 +571,7 @@ function applyCrop(){
   const W=full.width,H=full.height;if(!W)return;
   const sx=Math.round(crop.x*W),sy=Math.round(crop.y*H);
   const sw=Math.max(8,Math.min(W-sx,Math.round(crop.w*W))),sh=Math.max(8,Math.min(H-sy,Math.round(crop.h*H)));
-  if(frame.width!==sw||frame.height!==sh){frame.width=sw;frame.height=sh}
+  if(frame.width!==sw||frame.height!==sh){frame.width=sw;frame.height=sh;fit()}
   fctx.drawImage(full,sx,sy,sw,sh,0,0,sw,sh)}
 function drawCrop(){
   const o=$('ov'),c=o.getContext('2d'),W=frame.width,H=frame.height,s=Math.max(1,W/640);
@@ -474,14 +611,14 @@ $('cropb').onclick=()=>{
   if(!cropMode){
     cropWasHold=hold||photoMode;setHold(true);cropMode=true;
     $('cropb').textContent='Done';$('ov').style.touchAction='none';
-    frame.width=full.width;frame.height=full.height;fctx.drawImage(full,0,0);
+    frame.width=full.width;frame.height=full.height;fit();fctx.drawImage(full,0,0);
     cr={x:crop.x*full.width,y:crop.y*full.height,w:crop.w*full.width,h:crop.h*full.height};
     drawCrop();cropUi();
     $('note').textContent='Drag the corners, edges or middle of the box, then tap Done.'
   }else{
     cropMode=false;$('cropb').textContent='Crop';$('ov').style.touchAction='';
     crop={x:cr.x/full.width,y:cr.y/full.height,w:cr.w/full.width,h:cr.h/full.height};
-    saveCrop();line=null;$('reset').disabled=true;applyCrop();cropUi();
+    saveCrop();line=null;$('reset').disabled=true;applyCrop();fit();cropUi();
     if(cropWasHold){setHold(true);sig='';run()}else setHold(false)}};
 $('cropr').onclick=()=>{
   crop={x:0,y:0,w:1,h:1};
@@ -527,7 +664,7 @@ function setWant(n){
   if((hold||photoMode)&&frame.width>300){sig='';run()}}
 document.querySelectorAll('#cnt button').forEach(b=>b.onclick=()=>setWant(+b.dataset.n));
 setWant(want);
-const VERSION='1.5';
+const VERSION='1.6';
 const LOGO='<svg viewBox="0 0 400 90" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></linearGradient></defs><rect y="43" width="400" height="4" fill="#aeb2b8"/><rect x="105" y="25" width="190" height="40" fill="#4aa3d8"/><rect x="72" y="17" width="58" height="56" rx="22" fill="#4aa3d8"/><rect x="270" y="17" width="58" height="56" rx="22" fill="#4aa3d8"/><rect x="96" y="17" width="9" height="56" fill="#c62828"/><rect x="122" y="17" width="9" height="56" fill="#c62828"/><rect x="148" y="25" width="9" height="40" fill="#1b1b1b"/><rect x="174" y="25" width="9" height="40" fill="#1b1b1b"/><rect x="266" y="25" width="9" height="40" fill="#6b3a1e"/><rect x="72" y="17" width="256" height="56" rx="22" fill="url(#lg)"/></svg>';
 $('hlogo').innerHTML=LOGO;$('slogo').innerHTML=LOGO.replace('id="lg"','id="lg2"').replace('url(#lg)','url(#lg2)');
 $('foot').innerHTML='<a href="howto.html">How to use</a> · Resistor Reader v'+VERSION;

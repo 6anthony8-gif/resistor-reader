@@ -40,7 +40,7 @@ footer{margin-top:36px;color:var(--muted);font-size:14px;text-align:center}
 <body>
 <main>
 <header><span id="logo"></span><div><h1>How to use Resistor Reader</h1><small>Version <span id="ver"></span> · <a href="./">Open the app</a></small></div></header>
-<p>Resistor Reader uses your phone’s camera to read the colour bands on a resistor and work out its value in ohms. Everything happens on your phone, with no internet needed once the page has loaded.</p>
+<p>Resistor Reader uses your phone’s camera to read the colour bands on a resistor and work out its value in ohms. Everything happens on your phone. You need internet to open the page, but not to read resistors once it is open.</p>
 <nav>
 <a href="#start">Quick start</a><a href="#setup">Setting up</a><a href="#controls">Buttons</a><a href="#reading">Reading</a><a href="#fixing">Fixing mistakes</a><a href="#learning">Learning</a><a href="#camera">Camera settings</a><a href="#direction">Direction</a><a href="#install">Install</a><a href="#trouble">Troubleshooting</a><a href="#chart">Colour chart</a><a href="#limits">Limits</a>
 </nav>
@@ -48,10 +48,10 @@ footer{margin-top:36px;color:var(--muted);font-size:14px;text-align:center}
 <h2 id="start">Quick start</h2>
 <ol>
 <li>Open the app and tap <b>Allow</b> when it asks to use the camera.</li>
-<li>Lay the resistor flat on plain white paper, in the middle of the camera view, along the dashed line.</li>
-<li>Hold the phone steady. The colour boxes and the ohm value appear under the picture.</li>
-<li>If a colour looks wrong, or the number of bands is wrong, tap <kbd>Hold</kbd> and fix it (see <a href="#fixing">Fixing mistakes</a>).</li>
-<li>If the app says “Could also be…”, check the <a href="#direction">direction</a> section.</li>
+<li>Lay the resistor on plain white paper. Any angle is fine.</li>
+<li>Hold the phone steady for a couple of seconds while it combines several looks.</li>
+<li>Check the label beside the reading: <b>SURE</b>, <b>CHECK IT</b> or <b>NOT SURE</b>.</li>
+<li>Tap the correct value under the reading. That confirms it and teaches the app those colours.</li>
 </ol>
 
 <h2 id="setup">Setting up for good readings</h2>
@@ -62,64 +62,60 @@ footer{margin-top:36px;color:var(--muted);font-size:14px;text-align:center}
 <li><b>Glare:</b> shiny resistor bodies reflect lamps. If you see a bright streak across the bands, move the lamp to the side or tilt it.</li>
 <li><b>Shadows:</b> keep your hand and the phone’s shadow off the resistor.</li>
 <li><b>Distance:</b> close enough that the resistor fills about half the width of the picture, holding the phone flat above it, not tilted.</li>
-<li><b>Straight line:</b> try to lay the resistor along the dashed line. If it sits at an angle, use <kbd>Line</kbd> to draw the line yourself.</li>
+<li><b>Angle:</b> the app finds the resistor and straightens it for you. If it picks the wrong thing, clear the clutter or use <kbd>Line</kbd> or <kbd>Crop</kbd>.</li>
 </ul>
 <div class="card tip">A small box with a white lining and a lamp inside gives the same lighting every time, and it’s the best upgrade you can make for steady readings.</div>
 
 <h2 id="controls">What each button does</h2>
 <div class="wrap"><table>
 <tr><th>Button</th><th>What it does</th></tr>
-<tr><td><kbd>Hold</kbd> / <kbd>Resume</kbd></td><td>Freezes the picture so you can look closely and fix things. Tap <kbd>Resume</kbd> to go back to live.</td></tr>
-<tr><td><kbd>Light</kbd></td><td>Turns the phone’s flashlight on or off, if your phone and browser allow it. Many don’t (see <a href="#trouble">Troubleshooting</a>).</td></tr>
-<tr><td><kbd>Photo</kbd></td><td>Opens your phone’s camera to take a picture, then reads that picture. Useful if the live camera is blocked.</td></tr>
-<tr><td><kbd>Line</kbd></td><td>Lets you draw the reading line yourself: tap one end of the resistor, then the other. <kbd>Reset line</kbd> puts it back to flat.</td></tr>
-<tr><td><kbd>Crop</kbd></td><td>Shows the whole picture with a box. Drag the corners, edges or middle to frame just the resistor, then tap <kbd>Done</kbd>. <kbd>Reset crop</kbd> restores the full picture.</td></tr>
-<tr><td><kbd>Bands</kbd> Auto / 4 / 5</td><td>Tells the app how many bands the resistor has. Choosing 4 or 5 stops it from picking up extra stripes.</td></tr>
-<tr><td>Colour boxes</td><td>One box per detected band, shown in the colour it measured, with the name it chose. Tap one to change the name.</td></tr>
-<tr><td><kbd>Undo last colour</kbd></td><td>Removes your most recent colour correction, in case you picked the wrong one.</td></tr>
-<tr><td>Camera settings</td><td>Brightness, white balance, focus and more, when your phone offers them.</td></tr>
-<tr><td>Calibration</td><td>Shows how many corrections are saved. <kbd>Export</kbd> saves them to a file, <kbd>Import</kbd> loads a file, and <kbd>Clear all</kbd> deletes them all.</td></tr>
+<tr><td><kbd>Hold</kbd> / <kbd>Resume</kbd></td><td>Freezes the picture so you can fix things, then goes back to live.</td></tr>
+<tr><td><kbd>Light</kbd></td><td>Turns on the phone’s flashlight. It is greyed out if your phone or browser doesn’t allow it.</td></tr>
+<tr><td><kbd>Photo</kbd></td><td>Takes a picture with your phone’s camera, zooms in on the resistor and reads it.</td></tr>
+<tr><td><kbd>Tools</kbd></td><td>Opens four tabs: Frame, Teach, Camera and Data.</td></tr>
+<tr><td>Values under the reading</td><td>The green one is the app’s best answer. The others are close alternatives. Tap the right one to confirm it and teach the app.</td></tr>
+<tr><td>Colour boxes</td><td>One per band. Tap one to change its colour.</td></tr>
+<tr><td><kbd>Undo</kbd></td><td>Forgets the last thing the app learned.</td></tr>
+<tr><td>Auto / 4 band / 5 band</td><td>Tells the app how many bands to look for.</td></tr>
+<tr><td>Tools → Frame</td><td><kbd>Line</kbd> lets you tap both ends of the resistor yourself. <kbd>Crop</kbd> frames part of the picture. Each has a reset.</td></tr>
+<tr><td>Tools → Teach</td><td>Type the value of a resistor you know, and the app learns all its colours at once.</td></tr>
+<tr><td>Tools → Camera</td><td>Resolution, plus any camera controls your phone offers.</td></tr>
+<tr><td>Tools → Data</td><td><kbd>Export</kbd>, <kbd>Import</kbd> or <kbd>Clear all</kbd> of what the app has learned.</td></tr>
 </table></div>
 
 <h2 id="reading">Reading the screen</h2>
-<p>The app draws on top of the picture to show what it found:</p>
 <ul>
-<li><b>Dashed orange line:</b> the line it reads along.</li>
-<li><b>Green line:</b> the resistor body.</li>
-<li><b>Orange numbered boxes:</b> the bands it is using, counted from left to right.</li>
-<li><b>Red dashed boxes:</b> stripes it noticed but ignored.</li>
+<li><b>Camera picture:</b> a green line marks the resistor body, and small orange ticks mark the bands.</li>
+<li><b>Close-up strip:</b> the resistor straightened out. Numbered orange dots are bands in use, and a red × is a stripe it ignored.</li>
+<li><b>SURE:</b> no other value comes close.</li>
+<li><b>CHECK IT:</b> probably right, but another value is possible. The app tells you which band it is unsure about.</li>
+<li><b>NOT SURE:</b> treat it as a guess. Improve the light, or correct the colours.</li>
 </ul>
-<p>Below the picture, the big number is the value. A line under it says which end it read from, and sometimes gives a second possible value.</p>
 <div class="card"><b>Worked example.</b> A five-band resistor with bands red, red, black, black, brown reads: 2, 2, 0 for the digits, ×1 for the multiplier, and brown for ±1% tolerance. That makes <b>220 Ω ±1%</b>. A four-band resistor has two digits, then the multiplier, then the tolerance.</div>
 
 <h2 id="fixing">Fixing mistakes</h2>
-<p>First tap <kbd>Hold</kbd> to freeze the picture. Then:</p>
+<h3>Wrong value</h3>
+<p>If the right value is one of the buttons under the reading, tap it. If not, tap the colour box that’s wrong and choose the right colour.</p>
 <h3>Wrong number of bands</h3>
+<p>Tap <kbd>Hold</kbd>, then use the close-up strip:</p>
 <ul>
-<li>Tap an <b>orange box</b> to switch that band off, for example if it landed on shading or a lead.</li>
-<li>Tap a <b>red dashed box</b> to switch it on, if it ignored a real band.</li>
-<li>Tap <b>empty space</b> on a band the app missed to add one. It snaps to the real edges of the band.</li>
-<li>Or set <kbd>Bands</kbd> to 4 or 5, which keeps only the strongest stripes.</li>
+<li>Tap a <b>numbered band</b> to remove it.</li>
+<li>Tap a <b>red ×</b> to use that stripe.</li>
+<li>Tap a <b>missed band</b> to add it. It snaps to the band’s edges.</li>
 </ul>
-<h3>Right bands, wrong colour name</h3>
-<p>Tap the colour box under the picture and choose the correct colour. The value updates straight away, and the app remembers the correction.</p>
-<h3>Resistor sitting at an angle, or too much clutter</h3>
-<p>Use <kbd>Line</kbd> to draw the reading line along the resistor, and <kbd>Crop</kbd> to cut away everything except a wide strip around it.</p>
 
 <h2 id="learning">How it learns</h2>
-<p>Each time you change a colour name, the app saves how that band looked, compared with the white paper, along with the name you chose. Next time, it compares new bands with its built-in guesses and with your saved examples, and your examples count for more. Corrections save instantly, with no save button.</p>
+<p>The app comes with starting colours, but every phone and lamp is different. It learns when you:</p>
 <ul>
-<li>Only colour changes teach it. Adding, removing or switching bands on and off doesn’t.</li>
-<li>If the app guessed right, there is nothing to correct and nothing is saved.</li>
-<li>Saved corrections stay on your phone, in your browser. They survive closing the page and restarting the phone.</li>
-<li>Correct only when you’re sure. A wrong correction teaches it something wrong. Use <kbd>Undo last colour</kbd> right away if you slip.</li>
-<li><kbd>Clear all</kbd> in the Calibration section deletes every saved correction, after asking you to confirm.</li>
-<li><kbd>Export</kbd> saves a backup file, and <kbd>Import</kbd> loads one. This is how you move your corrections to another phone, or share them.</li>
+<li><b>Tap the correct value</b> under a reading. This teaches it every band.</li>
+<li><b>Use Tools → Teach</b> with a resistor you already know.</li>
+<li><b>Change a colour box.</b> This teaches it that one band.</li>
 </ul>
-<div class="card tip">Teach it in the same lighting you will use. If you change your lamp or build a light box, consider clearing and re-teaching. A calibration from someone else works best when their lighting and camera are similar to yours.</div>
+<p>What it learns is saved on your phone automatically. Only confirm a value you’re sure of, because a wrong one teaches it something wrong. If you slip, tap <kbd>Undo</kbd>.</p>
+<div class="card tip">Teach it three or four different resistors in the light you normally use. If you change your lamp, tap <kbd>Clear all</kbd> in Tools → Data and teach it again.</div>
 
 <h2 id="camera">Camera settings</h2>
-<p>Open the Camera settings section to see the controls your phone offers. Chrome shows only what the camera allows, so the list differs between phones. Your choices are saved.</p>
+<p>Open Tools → Camera to see the controls your phone offers. Chrome shows only what the camera allows, so the list differs between phones. Your choices are saved.</p>
 <ul>
 <li><b>Brightness or exposure:</b> lower it if the white paper looks washed out, raise it if everything is dark.</li>
 <li><b>White balance:</b> adjust until the white paper looks truly white. This helps tell red, brown and orange apart.</li>
@@ -136,7 +132,7 @@ footer{margin-top:36px;color:var(--muted);font-size:14px;text-align:center}
 <li>The tolerance band usually sits a bit farther from the others.</li>
 <li>It prefers readings that make a standard resistor value.</li>
 </ul>
-<p>Sometimes both directions give a believable value. For example, a 220 Ω 1% resistor read backwards is 10 kΩ 2%. The app then shows its best guess and adds “Could also be…” with the other value. If that appears, look at the real resistor. When it matters, check with a multimeter.</p>
+<p>Sometimes both directions give a believable value. For example, a 220 Ω 1% resistor read backwards is 10 kΩ 2%. The app then shows its best guess and offers the other value as a button. If you see both, look at the real resistor. When it matters, check with a multimeter.</p>
 
 <h2 id="install">Putting it on your phone</h2>
 <ol>
@@ -149,9 +145,9 @@ footer{margin-top:36px;color:var(--muted);font-size:14px;text-align:center}
 <h2 id="trouble">Troubleshooting</h2>
 <details><summary>The camera is blocked or the picture is black</summary><p>Tap the icon at the left of Chrome’s address bar, open Permissions, and allow Camera. Make sure you opened the https web address, not a saved file. Close other apps that might be using the camera. In the meantime, <kbd>Photo</kbd> still works.</p></details>
 <details><summary>The Light button does nothing</summary><p>Some phones and browsers don’t let a web page control the flashlight. Samsung phones are a known case. Use a desk lamp from the side, or another phone’s flashlight.</p></details>
-<details><summary>It sees more bands than the resistor has</summary><p>Tap <kbd>Hold</kbd>. Set Bands to 4 or 5. Tap the orange boxes that sit on shading, glare or leads to switch them off. Cropping tightly around the body also helps, and so does moving the lamp to reduce glare.</p></details>
-<details><summary>It misses a band</summary><p>Tap <kbd>Hold</kbd>, then tap empty space on the band to add it. Thin bands are easier to catch if you move closer or zoom in.</p></details>
-<details><summary>Red, brown and orange get mixed up</summary><p>This is the hardest trio. Use white light, not a yellow bulb, and set the white balance so the paper looks white. Then correct the colour names a few times so the app learns your lighting.</p></details>
+<details><summary>It sees more bands than the resistor has</summary><p>Choose 4 band or 5 band. Or tap <kbd>Hold</kbd>, then tap the extra numbers on the close-up strip to remove them. Cropping tightly around the body also helps, and so does moving the lamp to reduce glare.</p></details>
+<details><summary>It misses a band</summary><p>Tap <kbd>Hold</kbd>, then tap the band on the close-up strip to add it. Thin bands are easier to catch if you move closer or zoom in.</p></details>
+<details><summary>Red, brown and orange get mixed up</summary><p>This is the hardest trio. Use white light, not a yellow bulb, and set the white balance so the paper looks white. Then teach the app a few resistors you know.</p></details>
 <details><summary>Black bands look blue or brown</summary><p>On blue bodies, black bands can pick up a blue tint. More light helps. Correct the name and the app will learn it.</p></details>
 <details><summary>The value shows a question mark</summary><p>The colours it picked don’t form a valid resistor code, or the count is wrong. Check the colour names, and set Bands to 4 or 5.</p></details>
 <details><summary>The reading jumps around in live view</summary><p>Hold the phone steadier and improve the light. Or tap <kbd>Hold</kbd> to freeze a good moment and read it there.</p></details>
@@ -172,7 +168,7 @@ footer{margin-top:36px;color:var(--muted);font-size:14px;text-align:center}
 <footer>Resistor Reader v<span id="ver2"></span> · <a href="./">Open the app</a></footer>
 </main>
 <script>
-const VERSION='1.1';
+const VERSION='1.6';
 document.getElementById('ver').textContent=VERSION;document.getElementById('ver2').textContent=VERSION;
 document.getElementById('logo').innerHTML='<svg viewBox="0 0 400 90" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".25"/></linearGradient></defs><rect y="43" width="400" height="4" fill="#aeb2b8"/><rect x="105" y="25" width="190" height="40" fill="#4aa3d8"/><rect x="72" y="17" width="58" height="56" rx="22" fill="#4aa3d8"/><rect x="270" y="17" width="58" height="56" rx="22" fill="#4aa3d8"/><rect x="96" y="17" width="9" height="56" fill="#c62828"/><rect x="122" y="17" width="9" height="56" fill="#c62828"/><rect x="148" y="25" width="9" height="40" fill="#1b1b1b"/><rect x="174" y="25" width="9" height="40" fill="#1b1b1b"/><rect x="266" y="25" width="9" height="40" fill="#6b3a1e"/><rect x="72" y="17" width="256" height="56" rx="22" fill="url(#lg)"/></svg>';
 const ROWS=[['Black','#1b1b1b','0','×1','–'],['Brown','#6b3a1e','1','×10','±1%'],['Red','#c62828','2','×100','±2%'],['Orange','#ef7b1a','3','×1 k','–'],['Yellow','#f2d21b','4','×10 k','–'],['Green','#2e9e4f','5','×100 k','±0.5%'],['Blue','#2b5fc4','6','×1 M','±0.25%'],['Violet','#7b3fa8','7','×10 M','±0.1%'],['Grey','#8a8a8a','8','×100 M','±0.05%'],['White','#f2f2f2','9','×1 G','–'],['Gold','#c9a227','–','×0.1','±5%'],['Silver','#b9bcc2','–','×0.01','±10%']];
